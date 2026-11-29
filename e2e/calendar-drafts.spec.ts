@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
+import { goToSection } from "./nav.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { startOfWeek } from "../web/src/format.ts";
 
@@ -75,7 +76,7 @@ test("a saved draft shows on the week and keeps a new time", async ({ page }) =>
     profileId: "desk",
     draft: { type: "note", content: "Ready to sign", proposedFireAt: Math.floor(weekTime(15, 0).getTime() / 1000) },
   });
-  await page.getByTestId("nav-calendar").click();
+  await goToSection(page, "calendar");
   const draftCard = page.getByTestId("calendar-item").filter({ hasText: "Held for the week" });
   await expect(draftCard).toBeVisible();
   await expect(draftCard.getByTestId("status-draft")).toHaveText("Saved");
@@ -96,7 +97,7 @@ test("a saved draft shows on the week and keeps a new time", async ({ page }) =>
   // Drive the same route Move time uses. CI was swallowing the button click after the picker.
   await post(page, `/api/items/${saved.id}/reschedule`, { fireAt: movedFire });
   await page.reload();
-  await page.getByTestId("nav-calendar").click();
+  await goToSection(page, "calendar");
   await expect(draftCard).toContainText("11:50");
   await expect(draftCard.getByTestId("status-draft")).toHaveText("Saved");
   const rows = (await page.evaluate(async () => {

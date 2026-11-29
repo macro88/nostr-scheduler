@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
+import { goToSection } from "./nav.ts";
 import { npubFromPubkey } from "../src/domain/bech32.ts";
 import { createMockSigner, startMockBunker } from "../src/mock-signer/index.ts";
 import { LocalRelay } from "../src/test-relay/relay.ts";
@@ -134,7 +135,7 @@ test("reviews, composes, signs, and publishes on the local relay", async ({ page
   if (process.env.SAVE_UI_SHOTS === "1") await page.screenshot({ path: "/opt/cursor/artifacts/ui-screenshots/composer-thread.png", fullPage: true });
   await page.getByTestId("save-draft").click();
   await expect(page.getByTestId("thread-part").first()).toBeFocused();
-  await page.getByTestId("nav-calendar").click();
+  await goToSection(page, "calendar");
 
   await expect(page.getByTestId("week-grid")).toBeVisible();
   await expect(page.getByTestId("calendar-item").filter({ hasText: marker })).toBeVisible();
@@ -146,10 +147,10 @@ test("reviews, composes, signs, and publishes on the local relay", async ({ page
   await expect(page.getByTestId("sign-status")).toContainText("Queued");
 
   await page.waitForTimeout(Math.max(0, fireAt * 1000 - Date.now()) + 1500);
-  await page.getByTestId("nav-calendar").click();
+  await goToSection(page, "calendar");
   await page.getByTestId("publish-due").click();
   await expect(page.getByTestId("calendar-item").filter({ hasText: marker }).getByTestId("status-sent")).toBeVisible();
-  await page.getByTestId("nav-log").click();
+  await goToSection(page, "log");
   const logged = page.getByTestId("log-item").filter({ hasText: marker });
   await expect(logged.getByTestId("relay-result").first()).toContainText("Accepted on the local relay.");
   await expect(page.getByTestId("log").locator("summary")).toHaveCount(0);

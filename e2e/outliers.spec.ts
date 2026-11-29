@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "@playwright/test";
+import { goToSection } from "./nav.ts";
 import { profileId, relayUrl, unixSeconds } from "../src/domain/brand.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { scanOutliers } from "../src/research/scan.ts";
@@ -126,7 +127,7 @@ test("lists a scanned outlier and selecting it does not approve", async ({ page 
   });
   try {
     await page.goto("http://127.0.0.1:4174/");
-    await page.getByTestId("nav-outliers").click();
+    await goToSection(page, "outliers");
     await expect(page.getByRole("heading", { name: "Outliers" })).toBeVisible();
     await expect(page.getByTestId("outlier-row")).toHaveCount(2);
     await page.getByTestId("outlier-row").filter({ hasText: "alpha hot" }).click();

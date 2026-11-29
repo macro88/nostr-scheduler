@@ -20,6 +20,8 @@ import { Toaster } from "./toasts";
 
 const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup"] as const;
 type View = (typeof views)[number];
+const primaryViews = ["inbox", "compose", "board", "sign"] as const satisfies readonly View[];
+const moreViews = ["calendar", "log", "outliers", "research", "performance", "lookup"] as const satisfies readonly View[];
 
 export function App() {
   const queryClient = useQueryClient();
@@ -170,12 +172,16 @@ export function App() {
             type="button"
             className="profile"
             data-testid="profile"
-            aria-label={selected ? `Profile ${selected.label}` : "Profile"}
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((current) => !current)}
           >
-            {selected ? selected.label : "Profile"}
+            <span
+              className="profile-avatar"
+              data-letter={(selected?.label.trim()[0] ?? "?").toUpperCase()}
+              aria-hidden="true"
+            />
+            <span className="profile-label">{selected ? selected.label : "Profile"}</span>
             <svg width="10" height="10" viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <path d="M3 4.5 6 8l3-3.5" />
             </svg>
@@ -234,19 +240,35 @@ export function App() {
         ) : null}
         </div>
         {ready && !repair ? (
-        <nav aria-label="Sections">
-          {views.map((name, index) => (
-            <button
-              key={name}
-              type="button"
-              data-testid={`nav-${name}`}
-              aria-current={view === name ? "page" : undefined}
-              onClick={() => setView(name)}
-            >
-              {sections[name]}
-              <span className="sr"> {index + 1}</span>
-            </button>
-          ))}
+        <nav aria-label="Sections" className="section-nav">
+          <div className="nav-primary" role="presentation">
+            {primaryViews.map((name) => (
+              <button
+                key={name}
+                type="button"
+                data-testid={`nav-${name}`}
+                aria-current={view === name ? "page" : undefined}
+                onClick={() => setView(name)}
+              >
+                {sections[name]}
+                <span className="sr"> {views.indexOf(name) + 1}</span>
+              </button>
+            ))}
+          </div>
+          <div className="nav-secondary" aria-label="More sections">
+            {moreViews.map((name) => (
+              <button
+                key={name}
+                type="button"
+                data-testid={`nav-${name}`}
+                aria-current={view === name ? "page" : undefined}
+                onClick={() => setView(name)}
+              >
+                {sections[name]}
+                <span className="sr"> {views.indexOf(name) + 1}</span>
+              </button>
+            ))}
+          </div>
         </nav>
         ) : null}
       </header>
