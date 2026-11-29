@@ -148,12 +148,12 @@ export function Sign({ profile }: { profile: Profile }) {
       : status;
   const unpaired = info.data && !info.data.paired;
   return (
-    <section data-testid="sign" aria-label="Sign" className="sign-layout">
+    <section data-testid="sign" aria-label="Sign" className={`sign-layout${unpaired ? " is-pairing" : ""}`}>
       <div className="sign-hero">
         <h1 id="section-title" tabIndex={-1}>
           Sign
         </h1>
-        <p className="page-kicker">{waiting.length} waiting to be signed</p>
+        <p className="page-kicker">{waiting.length === 0 ? "Nothing waiting" : `${waiting.length} waiting to be signed`}</p>
         <p className="sr" data-testid="sign-status" role="status">
           {progress || (waiting.length > 0 ? `${waiting.length} waiting to be signed.` : "")}
         </p>
@@ -161,7 +161,9 @@ export function Sign({ profile }: { profile: Profile }) {
         <LoadingBlock pending={surface.loading} label="Loading notes to sign" />
         {surface.ready && !items.isError && waiting.length === 0 ? (
           <div data-testid="empty">
-            <EmptyState title="Nothing is waiting to be signed." />
+            <EmptyState title="Nothing is waiting to be signed.">
+              {unpaired ? <p className="support">Pair Amber first, then schedule a note from Compose.</p> : null}
+            </EmptyState>
           </div>
         ) : null}
         <div className="work-list">

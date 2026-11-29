@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import { openSection } from "./nav.ts";
 import { suggestionId, unixSeconds } from "../src/domain/brand.ts";
 import { noteUnsigned } from "../src/domain/event.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
@@ -200,9 +201,9 @@ test("empty, loading, and error states", async ({ page }) => {
   await page.route("**/api/log", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   await page.goto("/");
   await expect(page.getByTestId("empty")).toContainText("Nothing is waiting.");
-  await page.getByTestId("nav-calendar").click();
+  await openSection(page, "calendar");
   await expect(page.getByTestId("empty")).toContainText("No notes in the queue.");
-  await page.getByTestId("nav-log").click();
+  await openSection(page, "log");
   await expect(page.getByTestId("empty")).toContainText("Nothing has been sent yet.");
   await page.getByTestId("nav-sign").click();
   await expect(page.getByTestId("empty")).toContainText("Nothing is waiting to be signed.");
@@ -292,7 +293,7 @@ test("discarding a queued item asks first and escape returns to discard", async 
   await page.getByTestId("nav-sign").click();
   await page.getByTestId("sign-browser").click();
   await expect(page.getByTestId("sign-status")).toContainText("Queued");
-  await page.getByTestId("nav-calendar").click();
+  await openSection(page, "calendar");
   await page.getByTestId("view-day").click();
   if (rollsForward) await page.getByRole("button", { name: "Next" }).click();
   const noteAlign = await page.locator(".slot-item p").first().evaluate((node) => getComputedStyle(node).textAlign);
@@ -364,7 +365,7 @@ test("a signed item explains that the time is frozen", async ({ page }) => {
   store.transition(item.id, { type: "sign", events: [signed] }, unixSeconds(Math.floor(Date.now() / 1000)));
   store.close();
   await page.reload();
-  await page.getByTestId("nav-calendar").click();
+  await openSection(page, "calendar");
   const frozen = page.getByTestId("calendar-item").filter({ hasText: "Signed and still frozen" });
   if (!(await frozen.isVisible())) await page.getByRole("button", { name: "Next" }).click();
   await frozen.scrollIntoViewIfNeeded();
@@ -436,7 +437,7 @@ test("a phone week card shows an excerpt only when it is at least 44px", async (
     draft: { type: "note", content: "ship the relay table before the call", proposedFireAt: fireAt },
   });
   await page.reload();
-  await page.getByTestId("nav-calendar").click();
+  await openSection(page, "calendar");
   await page.getByTestId("view-week").click();
   const card = page.getByTestId("calendar-item").filter({ hasText: "ship the relay table" });
   await expect(card).toBeVisible();
@@ -472,7 +473,7 @@ test("narrow screens keep navigation and queue controls reachable", async ({ pag
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
   for (const name of ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) await expectInView(page, `nav-${name}`);
-  await page.getByTestId("nav-calendar").click();
+  await openSection(page, "calendar");
   for (const name of ["prev", "view-week", "view-day", "next", "publish-due"]) await expectInView(page, name);
   await relay.stop();
 });
@@ -692,7 +693,7 @@ test("axe finds no serious or critical issues", async ({ page }) => {
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
   for (const name of ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) {
-    await page.getByTestId(`nav-${name}`).click();
+    await openSection(page, name);
     for (const theme of ["light", "dark"] as const) {
       await setScheme(page, theme);
       const results = await new AxeBuilder({ page }).analyze();

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
+import { openSection } from "./nav.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { LocalRelay } from "../src/test-relay/relay.ts";
 
@@ -264,7 +265,7 @@ test("leaving Sign drops a signature that arrives later", async ({ page }) => {
   });
   await page.getByTestId("sign-browser").click();
   await expect(page.getByTestId("sign-status")).toContainText("Waiting for the signer");
-  await page.getByTestId("nav-calendar").click();
+  await openSection(page, "calendar");
   await page.evaluate(() => (window as Window & { __release?: () => void }).__release?.());
   await page.waitForTimeout(300);
   const note = (await items(page)).find((item) => item.preview.includes("Left before sign"));

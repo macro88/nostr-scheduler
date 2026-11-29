@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
+import { openSection } from "./nav.ts";
 import { relayUrl, unixSeconds } from "../src/domain/brand.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { publishToRelay } from "../src/test-relay/client.ts";
@@ -108,22 +109,15 @@ test("shows the operator's own notes with multipliers and bands", async ({ page 
   try {
     await page.goto("http://127.0.0.1:4175/");
     await expect(page.getByTestId("nav-performance")).toBeVisible();
-    const order = await page.locator("nav[aria-label='Sections'] button").evaluateAll((nodes) =>
+    const primary = await page.locator(".nav-primary button").evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-testid")),
     );
-    expect(order).toEqual([
-      "nav-inbox",
-      "nav-compose",
-      "nav-board",
-      "nav-calendar",
-      "nav-log",
-      "nav-sign",
-      "nav-outliers",
-      "nav-research",
-      "nav-performance",
-      "nav-lookup",
-    ]);
-    await page.getByTestId("nav-performance").click();
+    expect(primary).toEqual(["nav-inbox", "nav-compose", "nav-board", "nav-sign"]);
+    const secondary = await page.locator(".nav-secondary button").evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-testid")),
+    );
+    expect(secondary).toEqual(["nav-calendar", "nav-log", "nav-outliers", "nav-research", "nav-performance", "nav-lookup"]);
+    await openSection(page, "performance");
     await expect(page.getByRole("heading", { name: "Performance" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Do more" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Do less" })).toBeVisible();
