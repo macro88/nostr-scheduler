@@ -386,11 +386,13 @@ export function createApp(options: AppOptions) {
       secret,
     });
     const shown = publicSigner(owner);
+    const bunkerUri = shown.signer.kind === "nip46" ? shown.signer.bunkerUri : "";
+    const paired = owner.signer.kind === "nip46" && owner.signer.bunkerUri.trim().length > 0;
     return c.json({
-      paired: owner.signer.kind === "nip46",
-      bunkerUri: shown.signer.kind === "nip46" ? shown.signer.bunkerUri : "",
+      paired,
+      bunkerUri,
       connectUri,
-      request: owner.signer.kind === "nip46" ? "paired" : "idle",
+      request: paired ? "paired" : "idle",
     });
   });
   app.post("/api/nip46/await", async (c) => {
