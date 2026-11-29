@@ -32,13 +32,13 @@ export function Sign({ profile }: { profile: Profile }) {
   });
   const [bunkerUri, setBunkerUri] = useState("");
   const [svg, setSvg] = useState("");
-  const [showQr, setShowQr] = useState(false);
   const [status, setStatus] = useState("");
   const [step, setStep] = useState(0);
+  const [listening, setListening] = useState(false);
   useEffect(() => {
     const value = info.data?.connectUri;
     if (!value) return;
-    void QRCode.toString(value, { type: "svg", margin: 1, width: 180 }).then(setSvg);
+    void QRCode.toString(value, { type: "svg", margin: 1, width: 220 }).then(setSvg);
   }, [info.data?.connectUri]);
 
   useEffect(() => cancelBrowserSign, []);
@@ -79,9 +79,28 @@ export function Sign({ profile }: { profile: Profile }) {
     mutationFn: () => api("/api/nip46/pair", { method: "POST", body: JSON.stringify({ profileId: profile.id, bunkerUri }) }),
     onSuccess: () => {
       setStatus("Paired");
+      notifySuccess("Amber paired.");
       void queryClient.invalidateQueries();
     },
     onError: (error: Error) => {
+      const plain = plainError(error);
+      setStatus(plain.message);
+      notifyError(plain.message);
+    },
+  });
+  const awaitPair = useMutation({
+    mutationFn: async () => {
+      setListening(true);
+      return api("/api/nip46/await", { method: "POST", body: JSON.stringify({ profileId: profile.id }) });
+    },
+    onSuccess: () => {
+      setListening(false);
+      setStatus("Paired");
+      notifySuccess("Amber paired.");
+      void queryClient.invalidateQueries();
+    },
+    onError: (error: Error) => {
+      setListening(false);
       const plain = plainError(error);
       setStatus(plain.message);
       notifyError(plain.message);
@@ -95,12 +114,39 @@ export function Sign({ profile }: { profile: Profile }) {
     },
   });
 
+  useEffect(() => {
+    if (!info.data || info.data.paired || !info.data.connectUri) return;
+    let cancelled = false;
+    setListening(true);
+    void api("/api/nip46/await", { method: "POST", body: JSON.stringify({ profileId: profile.id }) })
+      .then(() => {
+        if (cancelled) return;
+        setListening(false);
+        setStatus("Paired");
+        notifySuccess("Amber paired.");
+        void queryClient.invalidateQueries();
+      })
+      .catch((error: Error) => {
+        if (cancelled) return;
+        setListening(false);
+        const plain = plainError(error);
+        if (!/did not connect in time/i.test(plain.message)) {
+          setStatus(plain.message);
+          notifyError(plain.message);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [info.data?.paired, info.data?.connectUri, profile.id, queryClient]);
+
   const progress =
     browser.isPending || bunker.isPending
       ? steps > 1
         ? `Waiting for the signer. ${step} of ${steps}`
         : "Waiting for the signer"
       : status;
+  const unpaired = info.data && !info.data.paired;
   return (
     <section data-testid="sign" aria-label="Sign" className="sign-layout">
       <div className="sign-hero">
@@ -167,7 +213,9 @@ export function Sign({ profile }: { profile: Profile }) {
           })}
         </div>
         {items.isError ? <InlineError error={items.error} fallback="The notes could not be loaded. Try again." /> : null}
-        {browser.error || bunker.error || pair.error ? <InlineError error={browser.error ?? bunker.error ?? pair.error} /> : null}
+        {browser.error || bunker.error || pair.error || awaitPair.error ? (
+          <InlineError error={browser.error ?? bunker.error ?? pair.error ?? awaitPair.error} />
+        ) : null}
         <div className="sign-off">
           <div className="ink-rule" aria-hidden="true" />
           {steps > 1 && (browser.isPending || bunker.isPending) ? (
@@ -191,25 +239,41 @@ export function Sign({ profile }: { profile: Profile }) {
         </div>
       </div>
       <aside className="bunker-panel">
-        <h2>Bunker</h2>
-        <p className="support">Pair a remote signer when you do not want to use the browser. The pairing code stays hidden until you need it.</p>
-        <Input className="mono" label="Bunker link" data-testid="bunker-uri" placeholder="bunker://" value={bunkerUri} onChange={(event) => setBunkerUri(event.target.value)} />
-        <div className="pair-row">
-          <Button type="button" variant="outline" size="sm" data-testid="pair" onClick={() => pair.mutate()} disabled={!bunkerUri.trim() || pair.isPending}>
-            Pair
-          </Button>
-          <Button type="button" variant="outline" size="sm" data-testid="disconnect" onClick={() => disconnect.mutate()} disabled={!info.data?.paired || disconnect.isPending}>
-            Disconnect
-          </Button>
-        </div>
-        <Button type="button" variant="ghost" onClick={() => setShowQr((current) => !current)}>
-          {showQr ? "Hide pairing QR" : "Show pairing QR"}
-        </Button>
-        {showQr ? (
-          <div data-testid="pair-qr" role="img" aria-label="Code for pairing a bunker" dangerouslySetInnerHTML={{ __html: svg.replace("<svg", '<svg aria-hidden="true" focusable="false"') }} />
-        ) : null}
+        <h2>Amber / bunker</h2>
+        {unpaired ? (
+          <>
+            <p className="support">Open Amber → Applications → + and scan this code. Keep this page open while it connects.</p>
+            {svg ? (
+              <div data-testid="pair-qr" className="pair-qr" role="img" aria-label="Scan with Amber to pair" dangerouslySetInnerHTML={{ __html: svg.replace("<svg", '<svg aria-hidden="true" focusable="false"') }} />
+            ) : null}
+            <p className="field-note" data-testid="await-amber" role="status">
+              {listening || awaitPair.isPending ? "Waiting for Amber…" : "Ready to scan"}
+            </p>
+            <Button type="button" variant="outline" size="sm" data-testid="retry-amber" onClick={() => awaitPair.mutate()} disabled={awaitPair.isPending || listening}>
+              Wait again
+            </Button>
+            <details className="bunker-advanced">
+              <summary>Paste a bunker link instead</summary>
+              <Input className="mono" label="Bunker link" data-testid="bunker-uri" placeholder="bunker://" value={bunkerUri} onChange={(event) => setBunkerUri(event.target.value)} />
+              <div className="pair-row">
+                <Button type="button" variant="outline" size="sm" data-testid="pair" onClick={() => pair.mutate()} disabled={!bunkerUri.trim() || pair.isPending}>
+                  Pair
+                </Button>
+              </div>
+            </details>
+          </>
+        ) : (
+          <>
+            <p className="support">A remote signer is paired for this profile.</p>
+            <div className="pair-row">
+              <Button type="button" variant="outline" size="sm" data-testid="disconnect" onClick={() => disconnect.mutate()} disabled={!info.data?.paired || disconnect.isPending}>
+                Disconnect
+              </Button>
+            </div>
+          </>
+        )}
         <p className="bunker-status" data-testid="pair-state">
-          {info.data?.paired ? "Paired" : "Not paired"}
+          {info.data?.paired ? "Paired" : listening || awaitPair.isPending ? "Waiting for Amber" : "Not paired"}
         </p>
       </aside>
     </section>

@@ -1,14 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Input } from "@macro88/ui";
-import { api, type Item, type Profile } from "../api";
+import { api, signWithBrowser, type Item, type Nip46Info, type Profile } from "../api";
 import { draftsOf, type DraftRow } from "../drafts";
-import { previewParts } from "../preview";
+import { appendMediaUrls, classifyMediaUrl, type MediaRef } from "../media";
+import { NotePreview } from "../NotePreview";
 import { formatQueueWhen, formatWhen, localZoneLabel, startOfWeek } from "../format";
 import { StatusMark } from "../status";
 import { containsPrivateKey, pasteWarning } from "../../../src/domain/private-key.js";
 import { InlineError } from "../states";
-import { notifySuccess } from "../toasts";
+import { notifyError, notifySuccess } from "../toasts";
 import { flyScheduleChip } from "../theme/motion";
 import { useHourHint } from "../hour-hint";
 import { WhenField } from "../WhenField";
@@ -16,7 +17,7 @@ import { WhenField } from "../WhenField";
 type Kind = "note" | "thread" | "reply";
 
 const unknownCopy = "This schedule is not confirmed yet. Check the queue, then try again if the note is not there.";
-const pendingCopy = "Scheduling…";
+const pendingCopy = "Signing…";
 
 class ScheduleUnknown extends Error {
   constructor() {
@@ -111,10 +112,23 @@ function idAlreadyUsed(error: unknown): boolean {
   return error instanceof Error && /already used/i.test(error.message);
 }
 
-const repairCopy = "This note has not been scheduled. Repair this profile’s local setup to continue. Your text and chosen time stay here.";
+const repairCopy = "This note has not been signed. Repair this profile’s local setup to continue. Your text and chosen time stay here.";
 const keepCopy = "Unsaved text is lost on reload. Save it to keep it in Queue.";
+const signUrge = "Approved locally. Sign it to put it on the queue — unsigned notes cannot send.";
 
-export function Composer({ profile, onRepair, onViewQueue, headingId, active = true }: { profile: Profile; onRepair?: () => void; onViewQueue?: () => void; headingId?: string; active?: boolean }) {
+export function Composer({
+  profile,
+  onRepair,
+  onViewQueue,
+  headingId,
+  active = true,
+}: {
+  profile: Profile;
+  onRepair?: () => void;
+  onViewQueue?: () => void;
+  headingId?: string;
+  active?: boolean;
+}) {
   const queryClient = useQueryClient();
   const editor = useRef<HTMLTextAreaElement>(null);
   const [kind, setKind] = useState<Kind>("note");
@@ -128,6 +142,10 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
   const [unconfirmed, setUnconfirmed] = useState<ScheduleAttempt | null>(null);
   const [draftId, setDraftId] = useState<string | null>(null);
   const [replyCarry, setReplyCarry] = useState<ReplyCarry | null>(null);
+  const [media, setMedia] = useState<MediaRef[]>([]);
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [mediaBusy, setMediaBusy] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const scheduling = useRef(false);
   const draftsMarked = useRef(false);
   const revision = useRef(0);
@@ -173,6 +191,11 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
       return at >= weekStart && at < weekEnd;
     })
     .sort((left, right) => (left.fireAt[0] ?? 0) - (right.fireAt[0] ?? 0));
+  const nip46 = useQuery({
+    queryKey: ["nip46", profile.id],
+    queryFn: () => api<Nip46Info>(`/api/nip46?profileId=${profile.id}`),
+    enabled: profile.signer.kind === "nip46",
+  });
   useLayoutEffect(() => {
     const node = editor.current;
     if (!node) return;
@@ -181,26 +204,46 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
   const title = kind === "thread" ? "Write a thread" : kind === "reply" ? "Write a reply" : "Write a note";
   const text = kind === "note" ? note : kind === "reply" ? reply : parts[0] ?? "";
   const texts = kind === "note" ? [note] : kind === "reply" ? [reply] : parts;
-  const blocked = texts.some((value) => containsPrivateKey(value));
-  const draftText = text.trim();
-  const livePreview = kind === "thread" ? parts.join("\n") : kind === "reply" ? reply : note;
-  const matchesSaved = drafts.some((row) => row.preview === livePreview && row.fireAt === when);
-  const queueRows = draftText && !blocked && !matchesSaved
-    ? [...upcoming, { id: "composer-draft", fireAt: [when], preview: draftText, status: "suggestion" }].sort(
-        (left, right) => (left.fireAt[0] ?? 0) - (right.fireAt[0] ?? 0),
-      )
-    : upcoming;
+  const mediaUrls = media.map((item) => item.url);
+  const blocked = texts.some((value) => containsPrivateKey(value)) || mediaUrls.some((url) => containsPrivateKey(url));
+  const queueRows = upcoming;
+
+  function withMedia(content: string): string {
+    return appendMediaUrls(content, mediaUrls);
+  }
 
   function currentDraft(): Snapshot {
     const fireAt = when;
     if (!Number.isFinite(fireAt) || fireAt <= Math.floor(Date.now() / 1000)) throw new Error("created_at in the past");
     if (fireAt > Math.floor(Date.now() / 1000) + 7 * 24 * 60 * 60) throw new Error("further ahead than the sign-ahead horizon");
     if (texts.some((value) => containsPrivateKey(value))) throw new Error(pasteWarning);
-    if (kind === "note") return { type: "note", content: note, proposedFireAt: fireAt };
-    if (kind === "thread") return { type: "thread", segments: parts.map((content, index) => ({ content, proposedFireAt: fireAt + index })) };
+    if (kind === "note") return { type: "note", content: withMedia(note), proposedFireAt: fireAt };
+    if (kind === "thread") {
+      return {
+        type: "thread",
+        segments: parts.map((content, index) => ({
+          content: index === 0 ? withMedia(content) : content,
+          proposedFireAt: fireAt + index,
+        })),
+      };
+    }
     const parsed = JSON.parse(contextTarget(context, ref)) as { eventId: string; rootId: string; pubkey: string; relayHint?: string };
     const carried = replyCarry && replyCarry.target.eventId === parsed.eventId ? replyCarry : null;
-    return { type: "reply", content: reply, proposedFireAt: fireAt, target: carried ? carried.target : parsed, ...(carried?.parent ? { parent: carried.parent } : {}) };
+    return { type: "reply", content: withMedia(reply), proposedFireAt: fireAt, target: carried ? carried.target : parsed, ...(carried?.parent ? { parent: carried.parent } : {}) };
+  }
+
+  async function finishSigning(itemId: string): Promise<"signed" | "needs-sign"> {
+    if (profile.signer.kind === "nip46") {
+      if (!nip46.data?.paired) return "needs-sign";
+      await api<{ count: number }>("/api/sign/nip46", { method: "POST", body: JSON.stringify({ profileId: profile.id }) });
+      return "signed";
+    }
+    const host = window as Window & { nostr?: { signEvent?: (event: unknown) => Promise<unknown> } };
+    if (host.nostr?.signEvent) {
+      await signWithBrowser(profile.id, undefined, [itemId], profile.pubkey);
+      return "signed";
+    }
+    return "needs-sign";
   }
 
   const save = useMutation({
@@ -219,9 +262,13 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
           draft,
           revision: revision.current,
         };
+        let itemId = attempt.intentId;
         if (reusable) {
           const found = await readIntent(attempt);
-          if (found === "scheduled") return { id: attempt.intentId, attempt };
+          if (found === "scheduled") {
+            const signed = (await finishSigning(attempt.intentId)) === "signed";
+            return { id: attempt.intentId, attempt, signed };
+          }
           if (found === "unread" || found === "held") {
             setUnconfirmed(attempt);
             throw new ScheduleUnknown();
@@ -230,17 +277,24 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
         if (attempt.draftId) {
           await api(`/api/drafts`, { method: "POST", body: JSON.stringify({ profileId: profile.id, id: attempt.draftId, draft }) });
           const approved = await api<{ id: string }>(`/api/items/${attempt.draftId}/approve`, { method: "POST", body: "{}" });
-          return { ...approved, attempt };
+          itemId = approved.id;
+        } else {
+          const created = await api<{ id: string }>("/api/compose", {
+            method: "POST",
+            body: JSON.stringify({ profileId: profile.id, id: attempt.intentId, draft }),
+          });
+          itemId = created.id || attempt.intentId;
+          attempt = { ...attempt, intentId: itemId };
         }
-        const created = await api<{ id: string }>("/api/compose", {
-          method: "POST",
-          body: JSON.stringify({ profileId: profile.id, id: attempt.intentId, draft }),
-        });
-        return { ...created, attempt: { ...attempt, intentId: created.id || attempt.intentId } };
+        const signed = (await finishSigning(itemId)) === "signed";
+        return { id: itemId, attempt, signed };
       } catch (error) {
         if (error instanceof ScheduleUnknown || error instanceof ScheduleBusy || !attempt) throw error;
         const found = await readIntent(attempt);
-        if (found === "scheduled") return { id: attempt.intentId, attempt };
+        if (found === "scheduled") {
+          const signed = (await finishSigning(attempt.intentId)) === "signed";
+          return { id: attempt.intentId, attempt, signed };
+        }
         if (found === "held" || idAlreadyUsed(error) || lostResponse(error) || found === "unread" || found === "open") {
           setUnconfirmed(attempt);
           throw new ScheduleUnknown();
@@ -267,12 +321,18 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
       setFormError(null);
       setDraftId(null);
       setReplyCarry(null);
+      setMedia([]);
+      setMediaUrl("");
       setNote("");
       setParts(["", ""]);
       setReply("");
       setContext("");
       setRef("");
-      notifySuccess(`Scheduled locally for ${formatWhen(whenNow.current)}, ${localZoneLabel(whenNow.current)}.`);
+      if (result.signed) {
+        notifySuccess(`Scheduled locally for ${formatWhen(whenNow.current)}, ${localZoneLabel(whenNow.current)}.`);
+      } else {
+        notifySuccess(`Scheduled locally for ${formatWhen(whenNow.current)}, ${localZoneLabel(whenNow.current)}. ${signUrge}`);
+      }
       window.setTimeout(() => editor.current?.focus(), 0);
     },
     onError: (error) => {
@@ -312,9 +372,53 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
     setReply("");
     setRef("");
     setContext("");
+    setMedia([]);
+    setMediaUrl("");
     setFormError(null);
     setWhen(Math.floor(Date.now() / 1000) + 60 * 60);
     window.setTimeout(() => editor.current?.focus(), 0);
+  }
+
+  function addMediaUrl(raw: string) {
+    const url = raw.trim();
+    if (!url) return;
+    if (!/^https:\/\//i.test(url)) {
+      notifyError("Media must be an https URL.");
+      return;
+    }
+    const kind = classifyMediaUrl(url);
+    if (kind === "link") {
+      notifyError("That URL does not look like an image or video.");
+      return;
+    }
+    setMedia((current) => (current.some((item) => item.url === url) ? current : [...current, { url, kind }]));
+    setMediaUrl("");
+    revision.current += 1;
+  }
+
+  async function onPickFile(file: File | undefined) {
+    if (!file) return;
+    setMediaBusy(true);
+    setFormError(null);
+    try {
+      const tokenResponse = await fetch("/api/session");
+      const session = (await tokenResponse.json()) as { token: string };
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch("/api/media", {
+        method: "POST",
+        headers: { "x-csrf-token": session.token },
+        body,
+      });
+      const payload = (await response.json()) as { url?: string; error?: string };
+      if (!response.ok || !payload.url) throw new Error(payload.error ?? "media upload failed");
+      addMediaUrl(payload.url);
+    } catch (error) {
+      setFormError(error);
+    } finally {
+      setMediaBusy(false);
+      if (fileInput.current) fileInput.current.value = "";
+    }
   }
 
   function loadDraft(row: DraftRow) {
@@ -364,7 +468,8 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
 
   const liveDraft = shownDraft();
   const outcomeShowing = save.isPending || Boolean(formError) || Boolean(unconfirmed && liveDraft && unconfirmed.profileId === profile.id && sameSnapshot(unconfirmed.draft, liveDraft));
-  const projection = previewParts(kind === "note" ? { kind: "note", note } : kind === "thread" ? { kind: "thread", parts } : { kind: "reply", reply });
+  const previewSource =
+    kind === "note" ? ({ kind: "note", note: withMedia(note) } as const) : kind === "thread" ? ({ kind: "thread", parts: parts.map((part, index) => (index === 0 ? withMedia(part) : part)) } as const) : ({ kind: "reply", reply: withMedia(reply) } as const);
 
   return (
     <div className="split">
@@ -476,14 +581,54 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
                   <p>{pasteWarning}</p>
                 </div>
               ) : null}
+              <details className="media-attach" data-testid="media-attach">
+                <summary>Add image or video</summary>
+                <div className="media-attach-row">
+                  <Input
+                    className="mono"
+                    label="Image or video URL"
+                    data-testid="media-url"
+                    placeholder="https://"
+                    value={mediaUrl}
+                    onChange={(event) => setMediaUrl(event.target.value)}
+                  />
+                  <Button type="button" variant="outline" size="sm" data-testid="media-add-url" onClick={() => addMediaUrl(mediaUrl)} disabled={!mediaUrl.trim()}>
+                    Add
+                  </Button>
+                  <Button type="button" variant="outline" size="sm" data-testid="media-pick" onClick={() => fileInput.current?.click()} disabled={mediaBusy}>
+                    {mediaBusy ? "Uploading…" : "Upload"}
+                  </Button>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/*,video/*"
+                    hidden
+                    data-testid="media-file"
+                    onChange={(event) => void onPickFile(event.target.files?.[0])}
+                  />
+                </div>
+                {media.length > 0 ? (
+                  <ul className="media-chip-list">
+                    {media.map((item) => (
+                      <li key={item.url}>
+                        <button
+                          type="button"
+                          className="media-chip"
+                          data-testid="media-chip"
+                          onClick={() => {
+                            revision.current += 1;
+                            setMedia((current) => current.filter((entry) => entry.url !== item.url));
+                          }}
+                        >
+                          Remove {item.kind}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </details>
             </div>
-            <aside className="compose-preview" data-testid="compose-preview" aria-label="Preview" hidden={projection.lines.length === 0}>
-              {projection.lines.map((line, index) => (
-                <p key={index} className="compose-preview-line" data-testid="preview-line">
-                  {line}
-                </p>
-              ))}
-            </aside>
+            <NotePreview source={previewSource} author={profile.label} when={when} media={media} />
           </div>
         </div>
         <div className="composer-foot">
@@ -525,11 +670,11 @@ export function Composer({ profile, onRepair, onViewQueue, headingId, active = t
               type="button"
               variant="primary"
               data-testid="save-draft"
-              title={wide && profile.criteriaState !== "invalid" ? "Control or Command and Enter schedules." : undefined}
+              title={wide && profile.criteriaState !== "invalid" ? "Control or Command and Enter signs and schedules." : undefined}
               onClick={() => save.mutate()}
               disabled={blocked || save.isPending || keep.isPending || profile.criteriaState === "invalid"}
             >
-              Schedule
+              Sign &amp; schedule
             </Button>
           </div>
         </div>

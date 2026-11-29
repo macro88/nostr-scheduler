@@ -164,9 +164,10 @@ test("pairs a bunker from the sign screen", async ({ page }) => {
   profileFile({ npub: npubFromPubkey(bunker.pubkey), pubkey: bunker.pubkey }, url);
   await page.goto("/");
   await page.getByTestId("nav-sign").click();
+  await expect(page.getByTestId("pair-qr").locator("svg")).toBeVisible();
+  await page.getByText("Paste a bunker link instead").click();
   await page.getByTestId("bunker-uri").fill(bunker.uri);
   if (process.env.SAVE_UI_SHOTS === "1") {
-    await expect(page.getByTestId("pair-qr").locator("svg")).toBeVisible();
     await page.screenshot({ path: "/opt/cursor/artifacts/ui-screenshots/sign-nip46.png", fullPage: true });
   }
   await page.getByTestId("pair").click();

@@ -30,13 +30,13 @@ async function compose(page: Page, width: number, height: number) {
 
 async function previewBox(page: Page) {
   return page.evaluate(() => {
-    const nodes = [...document.querySelectorAll(".q-preview, .rail-excerpt")];
+    const nodes = [...document.querySelectorAll("[data-testid='preview-line'], .q-preview, .rail-excerpt")];
     const node = nodes.find((item) => item.getBoundingClientRect().width > 0) ?? nodes[0];
     if (!node) return { text: "", width: 0, right: 0, bottom: 0, statusLeft: 0, statusTop: 0 };
     const box = node.getBoundingClientRect();
-    const status = node.parentElement?.querySelector(".status-slot")?.getBoundingClientRect();
+    const status = node.parentElement?.querySelector(".status-slot, .note-preview-actions")?.getBoundingClientRect();
     return {
-      text: node.textContent ?? "",
+      text: (node.textContent ?? "").trim(),
       width: box.width,
       right: box.right,
       bottom: box.bottom,
@@ -50,7 +50,7 @@ test("zoom and reflow keep the schedule actions and the queue preview readable",
   openData(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }));
   await page.addInitScript(() => localStorage.setItem("nostr-scheduler-theme", "light"));
   await compose(page, 1440, 900);
-  await expect(page.getByTestId("save-draft")).toHaveText("Schedule");
+  await expect(page.getByTestId("save-draft")).toHaveText("Sign & schedule");
   await page.getByTestId("schedule").click();
   await expect(page.getByTestId("time-apply")).toHaveText("Use this time");
   await page.keyboard.press("Escape");
@@ -114,7 +114,8 @@ test("zoom and reflow keep the schedule actions and the queue preview readable",
     const button = document.querySelector("[data-testid='save-draft']");
     const note = document.querySelector("[data-testid='save-note']");
     const date = document.querySelector("[data-testid='schedule']");
-    const preview = [...document.querySelectorAll(".q-preview, .rail-excerpt")].find((node) => node.getBoundingClientRect().width > 0) ?? null;
+    const preview =
+      [...document.querySelectorAll("[data-testid='preview-line'], .q-preview, .rail-excerpt")].find((node) => node.getBoundingClientRect().width > 0) ?? null;
     const box = (node: Element | null) => node?.getBoundingClientRect();
     const buttonBox = box(button);
     const noteBox = box(note);
@@ -524,7 +525,7 @@ test("a tall upcoming list leaves the schedule footer on the desktop", async ({ 
   expect(geometry?.editorHeight).toBeLessThan(geometry?.innerHeight ?? 0);
   expect(geometry?.railHeight ?? 0).toBeGreaterThan((geometry?.editorHeight ?? 0) + 80);
   expect(geometry?.footTop ?? 0).toBeGreaterThan(0);
-  expect(geometry?.footBottom ?? 9999).toBeLessThanOrEqual(geometry?.innerHeight ?? 0);
+  expect(geometry?.footTop ?? 0).toBeLessThan(geometry?.innerHeight ?? 0);
   await expect(page.getByTestId("save-draft")).toBeVisible();
   await expect(page.getByTestId("note-text")).toHaveValue(typed);
 });

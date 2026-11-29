@@ -389,7 +389,7 @@ test("the time picker traps focus and returns it on escape", async ({ page }) =>
   await relay.stop();
 });
 
-test("the composer lists the current draft and keeps the shortcut off the page", async ({ page }) => {
+test("the composer shows one live preview and keeps the shortcut off the page", async ({ page }) => {
   const relay = new LocalRelay();
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
@@ -397,13 +397,13 @@ test("the composer lists the current draft and keeps the shortcut off the page",
   await clear(page);
   await page.getByTestId("nav-compose").click();
   await expect(page.getByText("Control or Command and Enter schedules.")).toHaveCount(0);
+  await expect(page.getByText("Control or Command and Enter signs and schedules.")).toHaveCount(0);
   await page.getByTestId("note-text").fill("draft line for the queue");
-  const draft = page.getByTestId("composer-draft");
-  await expect(draft).toContainText("draft line for the queue");
-  await expect(draft).toContainText("Draft");
+  await expect(page.getByTestId("compose-preview")).toContainText("draft line for the queue");
+  await expect(page.getByTestId("composer-draft")).toHaveCount(0);
   await page.getByTestId("note-text").press("Control+Enter");
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Scheduled" })).toBeVisible();
-  await expect(page.getByTestId("composer-draft")).toHaveCount(0);
+  await expect(page.getByTestId("preview-line")).toHaveCount(0);
   await relay.stop();
 });
 

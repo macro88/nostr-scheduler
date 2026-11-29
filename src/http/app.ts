@@ -8,7 +8,13 @@ import { parseDraft } from "../domain/draft.ts";
 import { signAheadSeconds } from "../domain/defaults.ts";
 import { assertValueHasNoPrivateKey, containsPrivateKey, PrivateKeyInContentError } from "../domain/private-key.ts";
 import { systemNow } from "../signers/batch.ts";
-import { connectBunker } from "../signers/nip46.ts";
+import { mediaUploadConfigured, uploadMediaFile } from "../media/upload.ts";
+import {
+  buildNostrConnectUri,
+  connectBunker,
+  pairFromNostrConnect,
+  pairingSecret,
+} from "../signers/nip46.ts";
 import { loadOrCreateSession, wipeSession, type SessionLoadOptions } from "../signers/nip46-session.ts";
 import { memorySessionStore } from "../signers/session-store.ts";
 import { runtimeMode } from "../mode.ts";
@@ -94,6 +100,7 @@ export function createApp(options: AppOptions) {
   const guard = createGuard();
   const listeners = new Set<Listener>();
   const cursors = new Map<string, SignCursor>();
+  const connectSecrets = new Map<string, { secret: string; relays: Profile["relays"]["configured"] }>();
   const sessionOptions: SessionLoadOptions =
     runtimeMode() === "test" || runtimeMode() === "demo" ? { store: memorySessionStore() } : {};
   const notify = () => {
@@ -368,16 +375,42 @@ export function createApp(options: AppOptions) {
     if (!id) return c.json({ error: "profileId is required" }, 400);
     const owner = profile(id);
     const session = loadOrCreateSession(join(options.dataDir, "nip46"), sessionOptions);
-    const relay = owner.relays.configured[0];
-    if (!relay) throw new InputError("relays", "add a relay before pairing");
-    const connectUri = `nostrconnect://${session.pubkey}?relay=${encodeURIComponent(relay)}&perms=sign_event:1&name=nostr-scheduler`;
+    const relays = owner.relays.configured;
+    if (relays.length === 0) throw new InputError("relays", "add a relay before pairing");
+    const pending = connectSecrets.get(owner.id);
+    const secret = pending?.secret ?? pairingSecret();
+    connectSecrets.set(owner.id, { secret, relays });
+    const connectUri = buildNostrConnectUri({
+      clientPubkey: session.pubkey,
+      relays,
+      secret,
+    });
     const shown = publicSigner(owner);
     return c.json({
       paired: owner.signer.kind === "nip46",
       bunkerUri: shown.signer.kind === "nip46" ? shown.signer.bunkerUri : "",
       connectUri,
-      request: "idle",
+      request: owner.signer.kind === "nip46" ? "paired" : "idle",
     });
+  });
+  app.post("/api/nip46/await", async (c) => {
+    const body = profileActionSchema.parse(await c.req.json());
+    const owner = profile(body.profileId);
+    const pending = connectSecrets.get(owner.id);
+    if (!pending) throw new Error("open the pairing QR first");
+    if (pending.relays.length === 0) throw new InputError("relays", "add a relay before pairing");
+    const paired = await pairFromNostrConnect({
+      userPubkey: owner.pubkey,
+      sessionDir: join(options.dataDir, "nip46"),
+      relays: pending.relays,
+      secret: pending.secret,
+      now,
+      session: sessionOptions,
+    });
+    setProfileSigner(profilesPath, owner.id, { kind: "nip46", bunker_uri: paired.bunkerUri });
+    connectSecrets.delete(owner.id);
+    notify();
+    return c.json({ paired: true, request: "paired" });
   });
   app.post("/api/nip46/pair", async (c) => {
     const raw = await c.req.text();
@@ -393,6 +426,7 @@ export function createApp(options: AppOptions) {
       session: sessionOptions,
     });
     setProfileSigner(profilesPath, owner.id, { kind: "nip46", bunker_uri: body.bunkerUri });
+    connectSecrets.delete(owner.id);
     notify();
     return c.json({ paired: true, request: "paired" });
   });
@@ -401,8 +435,26 @@ export function createApp(options: AppOptions) {
     const owner = profile(body.profileId);
     wipeSession(join(options.dataDir, "nip46"), sessionOptions);
     if (owner.signer.kind === "nip46") setProfileSigner(profilesPath, owner.id, { kind: "nip07" });
+    connectSecrets.delete(owner.id);
     notify();
     return c.json({ paired: false, request: "disconnected" });
+  });
+  app.get("/api/media/config", (c) => c.json({ uploadConfigured: mediaUploadConfigured() }));
+  app.post("/api/media", async (c) => {
+    const body = await c.req.parseBody();
+    const file = body.file;
+    if (!(file instanceof File)) return c.json({ error: "file is required" }, 400);
+    if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) {
+      return c.json({ error: "only image or video files can be attached" }, 400);
+    }
+    if (file.size > 40 * 1024 * 1024) return c.json({ error: "media must be 40MB or smaller" }, 400);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const uploaded = await uploadMediaFile({
+      bytes,
+      contentType: file.type || "application/octet-stream",
+      filename: file.name || "upload",
+    });
+    return c.json(uploaded);
   });
   app.post("/api/publish", async (c) => {
     const summary = await publishDue({
