@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 
 export default tseslint.config(
   {
-    ignores: ["node_modules/**", "dist/**", "web/dist/**", "data/**", "artifacts/**", "test-results/**", "playwright-report/**", "e2e/run/**"],
+    ignores: ["node_modules/**", "dist/**", "web/dist/**", "data/**", "artifacts/**", "test-results/**", "playwright-report/**", "e2e/run/**", ".agents/**"],
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
