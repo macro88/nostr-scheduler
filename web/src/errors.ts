@@ -42,6 +42,9 @@ export function plainError(error: unknown): PlainError {
   if (text.includes("browser signer") || text.includes("signer did not")) {
     return { message: "The signer did not respond. Try again, or use a bunker.", detail };
   }
+  if (text.includes("did not connect in time") || text.includes("keep the qr open")) {
+    return { message: "Amber did not connect in time. Keep the QR open and try again.", detail };
+  }
   if (text.includes("bunker")) {
     return { message: "This bunker link is not valid.", detail };
   }
