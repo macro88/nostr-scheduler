@@ -28,6 +28,9 @@ describe("plainError", () => {
       "The signer did not respond. Try again, or use a bunker.",
     );
     expect(plainError(new Error("bad bunker link")).message).toBe("This bunker link is not valid.");
+    expect(plainError(new Error("Amber did not connect in time. Keep the QR open and try again.")).message).toBe(
+      "Amber did not connect in time. Keep the QR open and try again.",
+    );
     expect(plainError(new Error("the relay timed out")).message).toBe("Publishing failed on every relay.");
     expect(plainError(new Error("Too small: expected string")).message).toBe("Check the text and the time, then try again.");
     expect(plainError(new Error("database exploded")).detail).toBe("database exploded");

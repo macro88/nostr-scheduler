@@ -130,7 +130,7 @@ export function Sign({ profile }: { profile: Profile }) {
         if (cancelled) return;
         setListening(false);
         const plain = plainError(error);
-        if (!/did not connect in time/i.test(plain.message)) {
+        if (!/did not connect in time/i.test(plain.message) && !/did not connect in time/i.test(plain.detail)) {
           setStatus(plain.message);
           notifyError(plain.message);
         }
