@@ -217,6 +217,64 @@ function textOf(data: RawData): string {
   return data.toString("utf8");
 }
 
+export async function awaitNostrConnect(args: {
+  session: Session;
+  relays: readonly RelayUrl[];
+  secret: string;
+  timeoutMs?: number;
+}): Promise<{ bunkerPubkey: HexPubkey; relays: readonly RelayUrl[]; secret: string }> {
+  const relay = args.relays[0];
+  if (!relay) throw new Error("add a relay before pairing");
+  assertRelayAllowed(relay);
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(relay);
+    let settled = false;
+    const finish = (error: Error | null, value?: { bunkerPubkey: HexPubkey; relays: readonly RelayUrl[]; secret: string }) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      ws.close();
+      if (error) reject(error);
+      else if (value) resolve(value);
+      else reject(new Error("pairing failed"));
+    };
+    const timer = setTimeout(
+      () => finish(new Error("Amber did not connect in time. Keep the QR open and try again.")),
+      args.timeoutMs ?? (process.env.NOSTR_SCHEDULER_MODE === "test" || process.env.NOSTR_SCHEDULER_MODE === "demo" ? 3_000 : 120_000),
+    );
+    ws.on("error", () => finish(new Error("pairing relay connection failed")));
+    ws.on("open", () => {
+      ws.send(JSON.stringify(["REQ", "nostrconnect", { kinds: [24133], "#p": [args.session.pubkey], limit: 0 }]));
+    });
+    ws.on("message", (data) => {
+      let message: unknown;
+      try {
+        message = JSON.parse(textOf(data));
+      } catch {
+        return;
+      }
+      if (!Array.isArray(message) || message[0] !== "EVENT") return;
+      try {
+        const raw = parseRawEvent(message[2]);
+        if (raw.kind !== 24133) return;
+        const bunkerPubkey = hexPubkey(raw.pubkey);
+        const body = JSON.parse(decryptPayload(raw.content, args.session.secretKey, bunkerPubkey)) as {
+          result?: string;
+          error?: string;
+        };
+        if (body.error) {
+          finish(new Error(body.error));
+          return;
+        }
+        if (body.result !== args.secret) return;
+        finish(null, { bunkerPubkey, relays: args.relays, secret: args.secret });
+      } catch {
+        return;
+      }
+    });
+  });
+}
+
 export async function bunkerRequest(args: {
   session: Session;
   bunkerPubkey: HexPubkey;

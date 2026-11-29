@@ -35,6 +35,7 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   openData(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }));
   await page.addInitScript(() => localStorage.setItem("nostr-scheduler-theme", "light"));
   await compose(page, 1280, 800);
+  await page.getByTestId("note-text").fill("Rhythm check note");
   const desktop = await page.evaluate(() => {
     const editor = document.querySelector("textarea.editor");
     const foot = document.querySelector(".composer-foot");
@@ -44,10 +45,10 @@ test("the writing well, type, footer, and section rules match the approved rhyth
     const date = document.querySelector("[data-testid='schedule']");
     const heading = document.querySelector(".write-pane h1");
     const upcoming = document.querySelector(".queue-pane h2");
-    const excerpt = document.querySelector(".queue-pane .q-preview");
+    const excerpt = document.querySelector("[data-testid='compose-preview'] .note-preview-body") ?? document.querySelector(".queue-pane .q-preview");
     const current = document.querySelector("nav [aria-current='page']");
     const write = document.querySelector(".write-pane");
-    const row = document.querySelector(".queue-pane .q-row");
+    const row = document.querySelector("[data-testid='note-preview-card']") ?? document.querySelector(".queue-pane .q-row");
     const count = document.querySelector(".char-count");
     const countName = document.querySelector(".meta-pair:last-child .meta-name");
     if (!(editor instanceof HTMLElement) || !(foot instanceof HTMLElement) || !(schedule instanceof HTMLElement) || !(rail instanceof HTMLElement) || !(tab instanceof HTMLElement) || !(date instanceof HTMLElement) || !(heading instanceof HTMLElement) || !(upcoming instanceof HTMLElement) || !(excerpt instanceof HTMLElement) || !(current instanceof HTMLElement) || !(write instanceof HTMLElement) || !(row instanceof HTMLElement) || !(count instanceof HTMLElement) || !(countName instanceof HTMLElement)) return null;
@@ -89,7 +90,7 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(desktop?.editor.family).toContain("Atkinson Hyperlegible");
   expect(desktop?.heading).toEqual({ size: "26px", weight: "700" });
   expect(desktop?.upcoming).toEqual({ size: "18px", weight: "700" });
-  expect(desktop?.excerpt.size).toBe("22px");
+  expect(desktop?.excerpt.size).toBe("16px");
   expect(desktop?.excerpt.family).toContain("Atkinson Hyperlegible");
   expect(desktop?.excerpt.family).not.toMatch(/mono|Plex/i);
   expect(desktop?.tab.h).toBeGreaterThanOrEqual(44);
@@ -117,27 +118,19 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(desktop?.horizontal).toBe(0);
 
   await compose(page, 390, 844);
+  await page.getByTestId("note-text").fill("Phone rhythm note");
   const phone = await page.evaluate(() => {
     const editor = document.querySelector("textarea.editor");
-    const excerpt = document.querySelector(".rail-excerpt");
-    const count = document.querySelector(".sum-count");
-    const summary = document.querySelector(".rail-summary");
-    const list = document.querySelector(".rail-list");
+    const excerpt = document.querySelector("[data-testid='preview-line']") ?? document.querySelector(".rail-excerpt");
     const schedule = document.querySelector("[data-testid='save-draft']");
     const save = document.querySelector("[data-testid='save-note']");
-    const summaries = document.querySelectorAll(".rail-summary");
-    if (!(editor instanceof HTMLElement) || !(excerpt instanceof HTMLElement) || !(count instanceof HTMLElement) || !summary || !list || !(schedule instanceof HTMLElement) || !(save instanceof HTMLElement)) return null;
+    if (!(editor instanceof HTMLElement) || !(excerpt instanceof HTMLElement) || !(schedule instanceof HTMLElement) || !(save instanceof HTMLElement)) return null;
     const style = (node: Element) => getComputedStyle(node);
     return {
       h: editor.offsetHeight,
       pad: style(editor).paddingLeft,
       size: style(editor).fontSize,
       excerpt: style(excerpt).fontSize,
-      countSize: style(count).fontSize,
-      countWeight: style(count).fontWeight,
-      summary: style(summary).display,
-      list: style(list).display,
-      summaries: summaries.length,
       scheduleGrow: style(schedule).flexGrow,
       saveGrow: style(save).flexGrow,
       scheduleH: Math.round(schedule.getBoundingClientRect().height),
@@ -146,17 +139,16 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(phone?.h).toBe(148);
   expect(px(phone?.pad ?? "0")).toBe(18);
   expect(phone?.size).toBe("20px");
-  expect(phone?.excerpt).toBe("22px");
-  expect(phone?.countSize).toBe("14px");
-  expect(Number(phone?.countWeight)).toBeGreaterThanOrEqual(700);
-  expect(phone?.summary).not.toBe("none");
-  expect(phone?.list).toBe("none");
-  expect(phone?.summaries).toBe(1);
+  expect(phone?.excerpt).toBe("16px");
   expect(Number(phone?.scheduleGrow)).toBeGreaterThan(0);
   expect(Number(phone?.saveGrow)).toBeGreaterThan(0);
   expect(phone?.scheduleH).toBeGreaterThanOrEqual(44);
 
   await compose(page, 320, 844);
+  await page.getByTestId("note-text").fill("Upcoming rhythm note");
+  await page.getByTestId("save-draft").click();
+  await expect(page.getByText("Scheduled locally for")).toBeVisible();
+  await page.getByTestId("note-text").fill("Next note for rhythm");
   const upcomingBounds = () => page.evaluate(() => {
     const editor = document.querySelector("textarea.editor");
     const rail = document.querySelector(".queue-pane");

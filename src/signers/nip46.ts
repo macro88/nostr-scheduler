@@ -1,12 +1,44 @@
 import { hexPubkey, type HexPubkey, type RelayUrl, type UnixSeconds } from "../domain/brand.ts";
 import { assertSamePayload, parseSignedEvent } from "../domain/event.ts";
 import type { SignedEvent, Signer, UnsignedEvent } from "../domain/types.ts";
-import { bunkerRequest, loadOrCreateSession, type Session, type SessionLoadOptions } from "./nip46-session.ts";
+import {
+  awaitNostrConnect,
+  bunkerRequest,
+  loadOrCreateSession,
+  type Session,
+  type SessionLoadOptions,
+} from "./nip46-session.ts";
+import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 
 export const SIGN_EVENT_PERMISSION = "sign_event:1";
 
 export function connectParams(secret: string | null): readonly [string, string, string] {
   return ["", secret ?? "", SIGN_EVENT_PERMISSION];
+}
+
+export function pairingSecret(): string {
+  return bytesToHex(randomBytes(8));
+}
+
+export function buildNostrConnectUri(args: {
+  clientPubkey: HexPubkey;
+  relays: readonly RelayUrl[];
+  secret: string;
+  name?: string;
+}): string {
+  const params = new URLSearchParams();
+  for (const relay of args.relays) params.append("relay", relay);
+  params.set("secret", args.secret);
+  params.set("perms", SIGN_EVENT_PERMISSION);
+  params.set("name", args.name ?? "nostr-scheduler");
+  return `nostrconnect://${args.clientPubkey}?${params.toString()}`;
+}
+
+export function toBunkerUri(parts: { pubkey: HexPubkey; relays: readonly RelayUrl[]; secret: string }): string {
+  const params = new URLSearchParams();
+  for (const relay of parts.relays) params.append("relay", relay);
+  params.set("secret", parts.secret);
+  return `bunker://${parts.pubkey}?${params.toString()}`;
 }
 
 export type BunkerParts = {
@@ -78,4 +110,35 @@ export async function connectBunker(args: {
   const pubkey = await call("get_public_key", []);
   if (pubkey !== args.userPubkey) throw new Error("bunker pubkey does not match the profile");
   return createNip46Signer({ userPubkey: args.userPubkey, call });
+}
+
+export async function pairFromNostrConnect(args: {
+  userPubkey: HexPubkey;
+  sessionDir: string;
+  relays: readonly RelayUrl[];
+  secret: string;
+  now: () => UnixSeconds;
+  session?: SessionLoadOptions;
+  timeoutMs?: number;
+}): Promise<{ signer: Signer; bunkerUri: string }> {
+  const session = loadOrCreateSession(args.sessionDir, args.session);
+  const found = await awaitNostrConnect({
+    session,
+    relays: args.relays,
+    secret: args.secret,
+    timeoutMs: args.timeoutMs,
+  });
+  const bunkerUri = toBunkerUri({ pubkey: found.bunkerPubkey, relays: found.relays, secret: found.secret });
+  const call: Nip46Caller = (method, params) =>
+    bunkerRequest({
+      session,
+      bunkerPubkey: found.bunkerPubkey,
+      relays: found.relays,
+      method,
+      params,
+      createdAt: args.now(),
+    });
+  const pubkey = await call("get_public_key", []);
+  if (pubkey !== args.userPubkey) throw new Error("bunker pubkey does not match the profile");
+  return { signer: createNip46Signer({ userPubkey: args.userPubkey, call }), bunkerUri };
 }

@@ -106,7 +106,7 @@ test("a slow success stays pending and then shows one unsigned note", async ({ p
   const when = await page.getByTestId("schedule").innerText();
   await page.getByTestId("save-draft").click();
   await page.waitForTimeout(4000);
-  await expect(page.getByTestId("schedule-pending")).toHaveText("Scheduling…");
+  await expect(page.getByTestId("schedule-pending")).toHaveText("Signing…");
   await expect(page.getByTestId("schedule-unknown")).toHaveCount(0);
   await expect(page.getByText("Scheduled locally for")).toHaveCount(0);
   await expect(page.getByTestId("note-text")).toHaveValue(sentence);
@@ -119,6 +119,7 @@ test("a slow success stays pending and then shows one unsigned note", async ({ p
   expect(rows[0]?.draft?.content).toBe(sentence);
   expect(rows[0]?.events).toBeUndefined();
   await expect(page.locator("[data-testid='status-approved']:visible")).toHaveText("Awaiting signature");
+  await expect(page.getByText(/unsigned notes cannot send/i)).toBeVisible();
 });
 
 test("a late result does not clear a newer edit", async ({ page }) => {

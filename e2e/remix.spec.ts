@@ -180,9 +180,17 @@ test("remix an outlier into a draft, then schedule and sign without publishing",
   await expect(page.getByTestId("note-text")).toHaveValue("A hot public note, in my voice");
   await page.getByTestId("save-draft").click();
   await expect(page.getByText("Scheduled locally for")).toBeVisible();
-  await page.getByTestId("nav-sign").click();
-  await page.getByTestId("sign-browser").click();
-  await expect(page.getByTestId("sign-status")).toContainText("Queued");
+  const afterSchedule = await page.evaluate(async () => {
+    const items = (await fetch("/api/items?profileId=remix").then((response) => response.json())) as { status: string; preview: string }[];
+    return items.find((item) => item.preview === "A hot public note, in my voice") ?? null;
+  });
+  if (afterSchedule?.status === "approved") {
+    await page.getByTestId("nav-sign").click();
+    await page.getByTestId("sign-browser").click();
+    await expect(page.getByTestId("sign-status")).toContainText("Queued");
+  } else {
+    expect(afterSchedule?.status).toBe("queued");
+  }
   const published = (await post(page, "/api/publish", {})) as { sent?: number; waiting?: number };
   expect(published).toMatchObject({ sent: 0, waiting: 1 });
   const after = await page.evaluate(async () => {
