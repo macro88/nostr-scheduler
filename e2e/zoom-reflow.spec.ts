@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
-import { openSection } from "./nav.ts";
+import { goToSection } from "./nav.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { startOfWeek } from "../web/src/format.ts";
 
@@ -261,7 +261,7 @@ test("theme choices fit a 320 menu and the week grid scrolls", async ({ page }) 
   await page.getByTestId("theme-system").click();
   await expect(page.getByTestId("theme-system")).toHaveAttribute("aria-checked", "true");
   await page.keyboard.press("Escape");
-  await openSection(page, "calendar");
+  await goToSection(page, "calendar");
   await expect(page.getByTestId("prev")).toBeVisible();
   await page.getByTestId("next").focus();
   await expect(page.getByTestId("next")).toBeFocused();
@@ -428,7 +428,7 @@ test("a narrow overflow record keeps ordinary words whole", async ({ page }) => 
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto("/");
   await storeNotes(page, notes);
-  await openSection(page, "calendar");
+  await goToSection(page, "calendar");
   await page.getByTestId("view-week").click();
   await expect(page.locator(".week-overflow h2")).toContainText(/\d+ notes, .+\d/);
   const record = page.locator(".overflow-row", { hasText: "recorded minute" });

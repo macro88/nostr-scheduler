@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { openSection } from "./nav.ts";
+import { goToSection } from "./nav.ts";
 import { relayUrl, unixSeconds } from "../src/domain/brand.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { publishToRelay } from "../src/test-relay/client.ts";
@@ -117,7 +117,7 @@ test("shows the operator's own notes with multipliers and bands", async ({ page 
       nodes.map((node) => node.getAttribute("data-testid")),
     );
     expect(secondary).toEqual(["nav-calendar", "nav-log", "nav-outliers", "nav-research", "nav-performance", "nav-lookup"]);
-    await openSection(page, "performance");
+    await goToSection(page, "performance");
     await expect(page.getByRole("heading", { name: "Performance" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Do more" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Do less" })).toBeVisible();

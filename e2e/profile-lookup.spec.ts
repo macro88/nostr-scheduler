@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
-import { openSection } from "./nav.ts";
+import { goToSection } from "./nav.ts";
 import { relayUrl, unixSeconds } from "../src/domain/brand.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { publishToRelay } from "../src/test-relay/client.ts";
@@ -117,7 +117,7 @@ test("looks up a public npub and does not queue a post", async ({ page }) => {
   });
   try {
     await page.goto("http://127.0.0.1:4176/");
-    await openSection(page, "lookup");
+    await goToSection(page, "lookup");
     await expect(page.getByRole("heading", { name: "Lookup" })).toBeVisible();
     await expect(page.getByTestId("empty")).toContainText("Paste a public npub.");
     await page.getByTestId("lookup-npub").fill("hello");

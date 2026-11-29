@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { openSection } from "./nav.ts";
+import { goToSection } from "./nav.ts";
 import { relayUrl, unixSeconds } from "../src/domain/brand.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { publishToRelay } from "../src/test-relay/client.ts";
@@ -54,7 +54,7 @@ function startUi(dataDir: string): Promise<ChildProcess> {
 }
 
 async function showItem(page: Page): Promise<void> {
-  await openSection(page, "calendar");
+  await goToSection(page, "calendar");
   const item = page.getByTestId("calendar-item");
   try {
     await item.waitFor({ state: "visible", timeout: 5_000 });

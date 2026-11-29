@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { expect, test, type Page } from "@playwright/test";
-import { openSection } from "./nav.ts";
+import { goToSection } from "./nav.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { LocalRelay } from "../src/test-relay/relay.ts";
 import { ResearchStore } from "../src/research/store.ts";
@@ -130,7 +130,7 @@ test("remix an outlier into a draft, then schedule and sign without publishing",
   research.close();
   await installSigner(page, signer);
   await page.goto("/");
-  await openSection(page, "research");
+  await goToSection(page, "research");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Remix");
   await page.getByTestId("research-row").click();
   const sourceNode = page.getByTestId("source-text");
@@ -216,7 +216,7 @@ test("a cached source paints in the remix view inside the open budget", async ({
   research.insertFixture(source("res_src02", "Cached source two"));
   research.close();
   await page.goto("/");
-  await openSection(page, "research");
+  await goToSection(page, "research");
   await expect(page.getByTestId("research-row")).toHaveCount(2);
   const samples: { paint: number; text: string }[] = [];
   for (let index = 0; index < 5; index += 1) {
