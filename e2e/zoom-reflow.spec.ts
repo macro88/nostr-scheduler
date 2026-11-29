@@ -537,9 +537,18 @@ for (const zone of ["UTC", "Asia/Hong_Kong"] as const) {
 
     test("keeps a visible gap between the clock and the zone", async ({ page }) => {
       openData(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }));
-      const fireAt = Math.floor(Date.now() / 1000) + 2 * 60 * 60;
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto("/");
+      const fireAt = await page.evaluate(() => {
+        const now = Math.floor(Date.now() / 1000);
+        const week = new Date();
+        week.setDate(week.getDate() - ((week.getDay() + 6) % 7));
+        week.setHours(0, 0, 0, 0);
+        const weekEnd = Math.floor(week.getTime() / 1000) + 7 * 24 * 60 * 60;
+        const at = Math.min(now + 2 * 60 * 60, weekEnd - 120);
+        if (at <= now) throw new Error("no remaining slot this week");
+        return at;
+      });
       await storeNotes(page, [{ content: "Zone check note", fireAt }]);
       const typed = "A local note for the narrow summary.";
       for (const width of [320, 390]) {
