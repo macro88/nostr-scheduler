@@ -2265,19 +2265,14 @@ html[data-fit="stack"] .remix-work { grid-template-columns: minmax(0, 1fr); }
   height: auto;
 }
 .note-preview-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  column-gap: 12px;
+  row-gap: 0;
+  padding: 14px 14px 12px;
   border: 1px solid var(--color-border);
-  border-radius: 16px;
+  border-radius: 12px;
   background: var(--color-surface);
-  box-shadow: 0 10px 28px color-mix(in srgb, var(--color-text) 8%, transparent);
-}
-.note-preview-head {
-  display: flex;
-  align-items: center;
-  gap: 12px;
 }
 .note-preview-avatar {
   width: 42px;
@@ -2285,25 +2280,46 @@ html[data-fit="stack"] .remix-work { grid-template-columns: minmax(0, 1fr); }
   border-radius: 999px;
   display: grid;
   place-items: center;
-  background: color-mix(in srgb, var(--color-accent) 18%, var(--color-bg));
+  background: color-mix(in srgb, var(--color-accent) 22%, var(--color-bg));
   color: var(--color-text);
+  font-size: 16px;
   font-weight: 700;
+  line-height: 1;
 }
-.note-preview-meta {
+.note-preview-main {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 8px;
+}
+.note-preview-head {
+  display: flex;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  min-height: 0;
+  height: auto;
 }
 .note-preview-name {
   margin: 0;
   font-weight: 700;
   font-size: 15px;
-  line-height: 1.2;
+  line-height: 1.25;
+  color: var(--color-text);
 }
-.note-preview-meta time {
+.note-preview-dot,
+.note-preview-when {
   color: var(--color-muted);
   font-size: 13px;
+  line-height: 1.25;
+  font-weight: 500;
+  white-space: nowrap;
 }
 .note-preview-body {
   margin: 0;
@@ -2333,8 +2349,21 @@ html[data-fit="stack"] .remix-work { grid-template-columns: minmax(0, 1fr); }
   display: flex;
   justify-content: space-between;
   gap: 8px;
+  margin-top: 2px;
   color: var(--color-muted);
-  font-size: 13px;
+}
+.note-preview-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  min-height: 28px;
+  line-height: 1;
+}
+.note-preview-action svg {
+  width: 18px;
+  height: 18px;
+  flex: 0 0 auto;
 }
 .media-attach {
   margin-top: 8px;
