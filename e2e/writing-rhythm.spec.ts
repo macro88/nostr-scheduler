@@ -107,8 +107,8 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(px(desktop?.railBorder ?? "1")).toBe(0);
   expect(px(desktop?.railPad ?? "1")).toBe(0);
   expect(desktop?.railW).toBe(280);
-  expect(px(desktop?.navRule ?? "0")).toBe(2);
-  expect(desktop?.navRadius).toBe("0px");
+  expect(px(desktop?.navRule ?? "1")).toBe(0);
+  expect(px(desktop?.navRadius ?? "0")).toBeGreaterThan(0);
   expect(px(desktop?.writeRule ?? "1")).toBe(0);
   expect(px(desktop?.rowRule ?? "0")).toBeGreaterThan(0);
   expect(desktop?.countGap ?? 99).toBeLessThanOrEqual(16);

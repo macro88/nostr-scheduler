@@ -248,10 +248,10 @@ export function App() {
                 type="button"
                 data-testid={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
+                aria-label={`${sections[name]} ${views.indexOf(name) + 1}`}
                 onClick={() => setView(name)}
               >
                 {sections[name]}
-                <span className="sr"> {views.indexOf(name) + 1}</span>
               </button>
             ))}
           </div>
@@ -262,10 +262,10 @@ export function App() {
                 type="button"
                 data-testid={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
+                aria-label={`${sections[name]} ${views.indexOf(name) + 1}`}
                 onClick={() => setView(name)}
               >
                 {sections[name]}
-                <span className="sr"> {views.indexOf(name) + 1}</span>
               </button>
             ))}
           </div>
