@@ -86,6 +86,11 @@ export class ResearchStore {
     for (const row of rows) {
       if (row.metricId.length === 0 || !Number.isFinite(row.value) || row.value < 0) throw new Error("snapshot value is invalid");
     }
+    const lastOf = this.db.prepare(
+      `SELECT value, captured_at FROM metric_snapshots
+       WHERE profile_id = ? AND metric_id = ?
+       ORDER BY captured_at DESC LIMIT 1`,
+    );
     const insert = this.db.prepare(
       `INSERT INTO metric_snapshots (profile_id, metric_id, value, captured_at)
        VALUES (?, ?, ?, ?)
@@ -93,7 +98,17 @@ export class ResearchStore {
     );
     this.db.exec("BEGIN");
     try {
-      for (const row of rows) insert.run(profileId, row.metricId, row.value, capturedAt);
+      for (const row of rows) {
+        const last = lastOf.get(profileId, row.metricId) as { value: unknown; captured_at: unknown } | undefined;
+        if (last) {
+          const previous = Number(last.value);
+          const at = Number(last.captured_at);
+          if (previous === row.value && Number.isFinite(at) && Math.floor(at / 3_600) === Math.floor(capturedAt / 3_600)) {
+            continue;
+          }
+        }
+        insert.run(profileId, row.metricId, row.value, capturedAt);
+      }
       this.db.exec("COMMIT");
     } catch (error) {
       this.db.exec("ROLLBACK");

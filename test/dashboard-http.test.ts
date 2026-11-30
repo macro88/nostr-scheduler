@@ -222,7 +222,7 @@ describe("dashboard api", () => {
       });
       expect(card.joinedAt).toBe(clock - 5_000);
       expect(widget(report, "post-mix").mix).toEqual({ note: 5, reply: 1, quote: 1, repost: 1 });
-      expect(widget(report, "queue-pulse")).toMatchObject({ drafts: 1, unsigned: 1, queued: 0, sent7d: 0 });
+      expect(widget(report, "queue-pulse")).toMatchObject({ drafts: 2, unsigned: 0, queued: 0, sent7d: 0 });
       expect(widget(report, "hour-heat").timezone).toBe("Asia/Hong_Kong");
       expect(widget(report, "hour-heat").preferred).toEqual([9, 18]);
       const notes = series(report, "notes");
@@ -261,7 +261,9 @@ describe("dashboard api", () => {
         "followers",
         "following",
         "notes",
+        "replies",
         "engagement",
+        "zaps",
       ]);
     } finally {
       close();

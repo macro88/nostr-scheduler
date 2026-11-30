@@ -2730,6 +2730,12 @@ main > section[data-testid="dashboard"] {
 .dashboard-metric-value,
 .dashboard-metric-delta { margin: 0; }
 .dashboard-metric-value { font-size: 22px; line-height: 1.2; }
+.dashboard-metric-empty {
+  margin: 8px 0 0;
+  color: var(--color-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
 .dashboard-candles { display: block; inline-size: 100%; block-size: auto; margin-block-start: 8px; }
 .dashboard-baseline { stroke: var(--color-border-strong); stroke-width: 1; }
 .dashboard-wick { stroke: var(--color-border-strong); stroke-width: 1; }

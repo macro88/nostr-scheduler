@@ -59,8 +59,20 @@ type DashboardView = {
 };
 
 const METRICS: readonly MetricId[] = ["followers", "following", "notes", "replies", "engagement", "zaps"];
-const REQUIRED_CHARTS: readonly MetricId[] = ["following", "notes", "engagement"];
+const REQUIRED_CHARTS: readonly MetricId[] = ["following", "notes", "replies", "engagement", "zaps"];
 const countFormat = new Intl.NumberFormat("en-GB");
+
+function websiteLabel(href: string): string {
+  try {
+    const url = new URL(href);
+    const host = url.host;
+    const path = `${url.pathname}${url.search}${url.hash}`;
+    if (path === "/" || path === "") return host;
+    return `${host}${path}`.replace(/\/$/, "");
+  } catch {
+    return href.replace(/^https?:\/\//i, "");
+  }
+}
 
 function unreadable(): Error {
   return new Error("The dashboard was unreadable.");
@@ -251,7 +263,7 @@ function formatMultiplier(value: number): string {
 function reading(series: MetricSeries): string {
   const first = series.candles[0];
   const last = series.candles[series.candles.length - 1];
-  if (!first || !last) return "No history yet";
+  if (!first || !last) return "History builds as you revisit";
   if (series.candles.length === 1 && first.open === first.close && first.high === first.low) return "First reading";
   if (series.delta.absolute === 0 && first.open === 0 && last.close === 0) return "None in this window";
   if (series.delta.absolute === 0) return "No change";
@@ -367,7 +379,11 @@ function Charts({ charts }: { charts: readonly MetricSeries[] }) {
               </p>
               <p className="dashboard-metric-delta">{reading(series)}</p>
             </figcaption>
-            {series.candles.length > 0 ? <CandleSvg candles={series.candles} /> : null}
+            {series.candles.length > 0 ? (
+              <CandleSvg candles={series.candles} />
+            ) : (
+              <p className="dashboard-metric-empty">History builds as you revisit</p>
+            )}
           </figure>
         );
       })}
@@ -502,7 +518,7 @@ export function Dashboard({ profileId, onOpen }: { profileId: string; onOpen: (v
                   ) : null}
                   {card.website ? (
                     <a className="dashboard-website" href={card.website} rel="noreferrer" target="_blank" data-testid="dashboard-website">
-                      {card.website}
+                      {websiteLabel(card.website)}
                       <span className="sr"> (opens in a new tab)</span>
                     </a>
                   ) : null}

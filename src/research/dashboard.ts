@@ -115,7 +115,7 @@ const LABEL: Record<MetricId, string> = {
   zaps: "Zaps",
 };
 
-const CHARTS: readonly MetricId[] = ["followers", "following", "notes", "engagement"];
+const CHARTS: readonly MetricId[] = ["followers", "following", "notes", "replies", "engagement", "zaps"];
 
 type ObservedPost = {
   readonly id: string;
@@ -127,7 +127,7 @@ type ObservedPost = {
 
 type Measurement = {
   readonly metadata: ProfileMetadata;
-  readonly following: number;
+  readonly following: number | null;
   readonly followers: number | null;
   readonly posts: readonly ObservedPost[];
   readonly signalTimes: readonly number[];
@@ -139,8 +139,8 @@ export function queuePulse(items: readonly QueueFact[], now: number): QueuePulse
   const pulse = { drafts: 0, unsigned: 0, queued: 0, sent7d: 0 };
   const earliest = now - WEEK_SECONDS;
   for (const item of items) {
-    if (item.status === "draft") pulse.drafts += 1;
-    else if (item.status === "suggestion" || item.status === "approved") pulse.unsigned += 1;
+    if (item.status === "draft" || item.status === "suggestion") pulse.drafts += 1;
+    else if (item.status === "approved") pulse.unsigned += 1;
     else if (item.status === "signed" || item.status === "queued") pulse.queued += 1;
     else if (item.status === "sent" && item.publishedAt !== undefined && item.publishedAt >= earliest && item.publishedAt <= now) {
       pulse.sent7d += 1;
@@ -149,13 +149,13 @@ export function queuePulse(items: readonly QueueFact[], now: number): QueuePulse
   return pulse;
 }
 
-function followingOf(event: RawEvent | undefined, self: string): number {
-  if (!event) return 0;
+export function followingOf(event: RawEvent | undefined, self: string): number | null {
+  if (!event) return null;
   const seen = new Set<string>();
   for (const tag of event.tags) {
     const value = tag[1];
     if (tag[0] !== "p" || value === undefined || value === self || !HEX_PUBKEY.test(value)) continue;
-    seen.add(value);
+    seen.add(value.toLowerCase());
   }
   return seen.size;
 }
@@ -295,14 +295,14 @@ function reportOf(input: {
   const replyTimes = measured ? measured.posts.filter((post) => post.type === "reply").map((post) => post.createdAt) : [];
   const writes: SnapshotWrite[] = [];
   if (measured) {
+    if (measured.following !== null) writes.push({ metricId: "following", value: measured.following });
+    if (measured.followers !== null) writes.push({ metricId: "followers", value: measured.followers });
     writes.push(
-      { metricId: "following", value: measured.following },
       { metricId: "notes", value: noteTimes.length },
       { metricId: "replies", value: replyTimes.length },
       { metricId: "engagement", value: measured.posts.reduce((sum, post) => sum + post.engagement, 0) },
       { metricId: "zaps", value: measured.zaps },
     );
-    if (measured.followers !== null) writes.push({ metricId: "followers", value: measured.followers });
     args.snapshots.recordSnapshots(args.profileId, args.now, writes);
   }
   const candlesOf = (id: MetricId): readonly Candle[] => {

@@ -111,7 +111,7 @@ describe("queuePulse", () => {
         ],
         now,
       ),
-    ).toEqual({ drafts: 1, unsigned: 2, queued: 2, sent7d: 1 });
+    ).toEqual({ drafts: 2, unsigned: 1, queued: 2, sent7d: 1 });
   });
 });
 
@@ -138,6 +138,21 @@ describe("metric snapshots", () => {
     ]);
     expect(store.listSnapshots("demo", "notes", 80)).toEqual([{ value: 4, capturedAt: 50 }]);
     expect(store.listSnapshots("other", "following", 80)).toEqual([]);
+    store.close();
+  });
+
+  test("skips an unchanged level inside the same hour", () => {
+    const dir = mkdtempSync(join(tmpdir(), "dash-coalesce-"));
+    const store = new ResearchStore(join(dir, "research.sqlite"));
+    store.recordSnapshots("demo", 3_600, [{ metricId: "following", value: 2 }]);
+    store.recordSnapshots("demo", 3_600 + 40, [{ metricId: "following", value: 2 }]);
+    store.recordSnapshots("demo", 3_600 + 50, [{ metricId: "following", value: 3 }]);
+    store.recordSnapshots("demo", 7_200, [{ metricId: "following", value: 3 }]);
+    expect(store.listSnapshots("demo", "following", 7_200)).toEqual([
+      { value: 2, capturedAt: 3_600 },
+      { value: 3, capturedAt: 3_600 + 50 },
+      { value: 3, capturedAt: 7_200 },
+    ]);
     store.close();
   });
 });
