@@ -472,7 +472,7 @@ test("narrow screens keep navigation and queue controls reachable", async ({ pag
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
-  for (const name of ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) await expectInView(page, `nav-${name}`);
+  for (const name of ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "dashboard"]) await expectInView(page, `nav-${name}`);
   await goToSection(page, "calendar");
   for (const name of ["prev", "view-week", "view-day", "next", "publish-due"]) await expectInView(page, name);
   await relay.stop();
