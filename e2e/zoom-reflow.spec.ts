@@ -279,9 +279,14 @@ test("theme choices fit a 320 menu and the week grid scrolls", async ({ page }) 
         .map((day) => (day.textContent ?? "").replace(/\s+/g, " ").trim());
       return { left: node.scrollLeft, wider: node.scrollWidth > node.clientWidth + 1, days };
     });
+  const start = await read();
+  expect(start.wider).toBe(true);
+  expect(start.days.length).toBeGreaterThan(0);
+  // Monday can leave today at scrollLeft 0. Move right first so ArrowLeft has room.
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
   const before = await read();
-  expect(before.wider).toBe(true);
-  expect(before.days.length).toBeGreaterThan(0);
+  expect(before.left).toBeGreaterThan(start.left + 40);
   await page.keyboard.press("ArrowLeft");
   const afterKey = await read();
   expect(afterKey.left).toBeLessThan(before.left - 40);
