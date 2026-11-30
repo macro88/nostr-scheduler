@@ -24,6 +24,7 @@ import { setProfileSigner } from "../profiles/save.ts";
 import { publishDue } from "../publisher/publish.ts";
 import { hourHintText } from "../research/hints.ts";
 import { scanPerformance } from "../research/performance.ts";
+import { buildDashboardReport, parseTimeframe } from "../research/dashboard.ts";
 import { lookupProfile, lookupSubject } from "../research/profile-lookup.ts";
 import { ResearchStore } from "../research/store.ts";
 import { publishToRelay } from "../test-relay/client.ts";
@@ -182,6 +183,22 @@ export function createApp(options: AppOptions) {
         preferredHours: cadence ? cadence.preferredHours : null,
       }),
     });
+  });
+  app.get("/api/dashboard", async (c) => {
+    const profileId = c.req.query("profileId");
+    if (!profileId) throw new InputError("profileId", "Choose a profile.");
+    const owner = profile(profileId);
+    const report = await buildDashboardReport({
+      profileId: owner.id,
+      pubkey: owner.pubkey,
+      npub: owner.npub,
+      relays: owner.relays.configured,
+      timeframe: parseTimeframe(c.req.query("timeframe")),
+      now: now(),
+      store: research,
+      workItems: store.list(owner.id),
+    });
+    return c.json(report);
   });
   app.get("/api/profile-lookup", async (c) => {
     const profileId = c.req.query("profileId");

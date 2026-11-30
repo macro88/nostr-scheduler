@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { InputError, type ProfileId, type ResearchId, type UnixSeconds } from "../domain/brand.ts";
+import type { MetricId } from "./candles.ts";
 import { parseResearchRecord, type ResearchRecord } from "../domain/research.ts";
 
 export class ResearchStore {
@@ -19,7 +20,41 @@ export class ResearchStore {
         body_json TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS research_records_profile ON research_records (profile_id);
+      CREATE TABLE IF NOT EXISTS metric_snapshots (
+        profile_id TEXT NOT NULL,
+        metric_id TEXT NOT NULL,
+        value REAL NOT NULL,
+        captured_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS metric_snapshots_profile_metric ON metric_snapshots (profile_id, metric_id, captured_at);
     `);
+  }
+
+  insertMetricSnapshot(profileId: ProfileId, metricId: MetricId, value: number, capturedAt: UnixSeconds): void {
+    if (!Number.isFinite(value) || value < 0) return;
+    this.db
+      .prepare("INSERT INTO metric_snapshots (profile_id, metric_id, value, captured_at) VALUES (?, ?, ?, ?)")
+      .run(profileId, metricId, value, capturedAt);
+  }
+
+  listMetricSnapshots(profileId: ProfileId, metricId: MetricId, since: UnixSeconds): { at: number; value: number }[] {
+    const rows = this.db
+      .prepare(
+        "SELECT captured_at, value FROM metric_snapshots WHERE profile_id = ? AND metric_id = ? AND captured_at >= ? ORDER BY captured_at",
+      )
+      .all(profileId, metricId, since);
+    return rows.map((row) => {
+      const captured = "captured_at" in row ? row.captured_at : undefined;
+      const value = "value" in row ? row.value : undefined;
+      return { at: Number(captured), value: Number(value) };
+    });
+  }
+
+  seedMetricSnapshots(rows: readonly { profileId: ProfileId; metricId: MetricId; value: number; capturedAt: UnixSeconds }[]): void {
+    const stmt = this.db.prepare(
+      "INSERT INTO metric_snapshots (profile_id, metric_id, value, captured_at) VALUES (?, ?, ?, ?)",
+    );
+    for (const row of rows) stmt.run(row.profileId, row.metricId, row.value, row.capturedAt);
   }
 
   close(): void {

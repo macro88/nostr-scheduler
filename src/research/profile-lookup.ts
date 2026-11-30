@@ -3,6 +3,7 @@ import { npubFromPubkey, pubkeyFromNpub } from "../domain/bech32.ts";
 import type { RawEvent } from "../domain/event.ts";
 import { containsPrivateKey } from "../domain/private-key.ts";
 import { loadAuthorEvents, type RelayQueries } from "./public-notes.ts";
+import { parseKind0Profile } from "./kind0-metadata.ts";
 
 export const PROFILE_LOOKUP_LIMIT = 100;
 export const PILLAR_LIMIT = 5;
@@ -153,18 +154,8 @@ function clip(value: string, limit: number): string | null {
 }
 
 export function profileMetadata(content: string): ProfileMetadata {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(content);
-  } catch {
-    return { name: null, about: null };
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { name: null, about: null };
-  const record = parsed as Record<string, unknown>;
-  return {
-    name: clip(textField(record.display_name) || textField(record.name), NAME_LIMIT),
-    about: clip(textField(record.about), ABOUT_LIMIT),
-  };
+  const card = parseKind0Profile(content);
+  return { name: card.name, about: card.about };
 }
 
 export function classifyPost(event: {
@@ -255,7 +246,7 @@ export function lookupSubject(value: string): { npub: Npub; pubkey: HexPubkey } 
   }
 }
 
-function postsOf(events: readonly RawEvent[], author: HexPubkey): LookupPost[] {
+export function postsOf(events: readonly RawEvent[], author: HexPubkey): LookupPost[] {
   const posts: LookupPost[] = [];
   for (const event of events) {
     if (event.pubkey !== author) continue;

@@ -12,16 +12,17 @@ import { Log } from "./screens/Log";
 import { Outliers } from "./screens/Outliers";
 import { Lookup } from "./screens/Lookup";
 import { Performance } from "./screens/Performance";
+import { Dashboard } from "./screens/Dashboard";
 import { FirstRun } from "./screens/FirstRun";
 import { ProfileSettings } from "./screens/ProfileSettings";
 import { Sign } from "./screens/Sign";
 import { useTheme } from "./theme/mode";
 import { Toaster } from "./toasts";
 
-const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup"] as const;
+const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup", "dashboard"] as const;
 type View = (typeof views)[number];
 const primaryViews = ["inbox", "compose", "board", "sign"] as const satisfies readonly View[];
-const moreViews = ["calendar", "log", "outliers", "research", "performance", "lookup"] as const satisfies readonly View[];
+const moreViews = ["dashboard", "calendar", "log", "outliers", "research", "performance", "lookup"] as const satisfies readonly View[];
 
 export function App() {
   const queryClient = useQueryClient();
@@ -50,6 +51,7 @@ export function App() {
     research: "Research",
     performance: "Performance",
     lookup: "Lookup",
+    dashboard: "Dashboard",
   };
 
   useEffect(() => {
@@ -336,6 +338,7 @@ export function App() {
         {selected && !manage && !repair && view === "outliers" ? <Outliers profileId={selected.id} /> : null}
         {selected && !manage && !repair && view === "performance" ? <Performance profileId={selected.id} /> : null}
         {selected && !manage && !repair && view === "lookup" ? <Lookup profileId={selected.id} /> : null}
+        {selected && !manage && !repair && view === "dashboard" ? <Dashboard profileId={selected.id} /> : null}
         {selected && !manage && !repair && view === "sign" ? <Sign profile={selected} /> : null}
       </main>
     </>
