@@ -94,18 +94,52 @@ export async function loadAuthorEvents(
   return newest(merged.values(), (event) => allowed.has(event.kind) && event.pubkey === author, limit);
 }
 
-export async function loadSignalTallies(
+export const FOLLOWER_CAP = 200;
+
+const HEX_PUBKEY = /^[0-9a-f]{64}$/;
+
+export function followerCount(authors: readonly string[], scanned: number, cap = FOLLOWER_CAP): number | null {
+  if (scanned >= cap || authors.length >= cap) return null;
+  return new Set(authors).size;
+}
+
+export async function loadFollowerCount(
+  pubkey: HexPubkey,
+  relays: readonly RelayUrl[],
+  queries: RelayQueries,
+): Promise<number | null> {
+  if (relays.length === 0) return null;
+  const events = await readPublicEvents(relays, { kinds: [3], "#p": [pubkey], limit: FOLLOWER_CAP }, queries);
+  const authors: string[] = [];
+  for (const event of events.values()) {
+    if (event.kind !== 3 || event.pubkey === pubkey || !HEX_PUBKEY.test(event.pubkey)) continue;
+    const tagged = event.tags.some((tag) => tag[0] === "p" && tag[1] === pubkey);
+    if (!tagged) continue;
+    authors.push(event.pubkey);
+  }
+  return followerCount(authors, events.size);
+}
+
+export async function loadSignalEvents(
   notes: readonly RawEvent[],
   relays: readonly RelayUrl[],
   queries: RelayQueries,
-): Promise<Map<string, SignalTally>> {
-  const counts = new Map<string, SignalTally>();
-  for (const note of notes) counts.set(note.id, emptyTally());
-  if (notes.length === 0) return counts;
+): Promise<RawEvent[]> {
+  if (notes.length === 0) return [];
   const ids = notes.map((note) => note.id);
   const events = await readPublicEvents(relays, { kinds: signalKinds(), "#e": ids }, queries);
   const noteIds = new Set<string>(ids);
-  for (const event of events.values()) {
+  return [...events.values()].filter((event) => {
+    if (!isSignalKind(event.kind)) return false;
+    return event.tags.some((tag) => tag[0] === "e" && tag[1] !== undefined && tag[1] !== event.id && noteIds.has(tag[1]));
+  });
+}
+
+export function tallySignalEvents(notes: readonly RawEvent[], events: readonly RawEvent[]): Map<string, SignalTally> {
+  const counts = new Map<string, SignalTally>();
+  for (const note of notes) counts.set(note.id, emptyTally());
+  const noteIds = new Set<string>(notes.map((note) => note.id));
+  for (const event of events) {
     if (!isSignalKind(event.kind)) continue;
     const field = SIGNAL_KIND[event.kind];
     const tagged = new Set<string>();
@@ -121,6 +155,15 @@ export async function loadSignalTallies(
     }
   }
   return counts;
+}
+
+export async function loadSignalTallies(
+  notes: readonly RawEvent[],
+  relays: readonly RelayUrl[],
+  queries: RelayQueries,
+): Promise<Map<string, SignalTally>> {
+  const events = await loadSignalEvents(notes, relays, queries);
+  return tallySignalEvents(notes, events);
 }
 
 export function signalsOf(tally: SignalTally): OutlierSignals {

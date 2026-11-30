@@ -20,6 +20,15 @@ export class ResearchStore {
       );
       CREATE INDEX IF NOT EXISTS research_records_profile ON research_records (profile_id);
     `);
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS metric_snapshots (
+        profile_id TEXT NOT NULL,
+        metric_id TEXT NOT NULL,
+        value REAL NOT NULL,
+        captured_at INTEGER NOT NULL,
+        PRIMARY KEY (profile_id, metric_id, captured_at)
+      );
+    `);
   }
 
   close(): void {
@@ -69,6 +78,45 @@ export class ResearchStore {
              kind = excluded.kind,
              body_json = excluded.body_json`;
     this.db.prepare(sql).run(record.id, record.profileId, record.kind, JSON.stringify(record));
+  }
+
+  recordSnapshots(profileId: string, capturedAt: number, rows: readonly { metricId: string; value: number }[]): void {
+    if (rows.length === 0) return;
+    if (!Number.isInteger(capturedAt) || capturedAt < 0) throw new Error("snapshot time is invalid");
+    for (const row of rows) {
+      if (row.metricId.length === 0 || !Number.isFinite(row.value) || row.value < 0) throw new Error("snapshot value is invalid");
+    }
+    const insert = this.db.prepare(
+      `INSERT INTO metric_snapshots (profile_id, metric_id, value, captured_at)
+       VALUES (?, ?, ?, ?)
+       ON CONFLICT(profile_id, metric_id, captured_at) DO UPDATE SET value = excluded.value`,
+    );
+    this.db.exec("BEGIN");
+    try {
+      for (const row of rows) insert.run(profileId, row.metricId, row.value, capturedAt);
+      this.db.exec("COMMIT");
+    } catch (error) {
+      this.db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  listSnapshots(profileId: string, metricId: string, until: number): { value: number; capturedAt: number }[] {
+    const rows = this.db
+      .prepare(
+        `SELECT value, captured_at FROM metric_snapshots
+         WHERE profile_id = ? AND metric_id = ? AND captured_at <= ?
+         ORDER BY captured_at ASC`,
+      )
+      .all(profileId, metricId, until);
+    const points: { value: number; capturedAt: number }[] = [];
+    for (const row of rows) {
+      const value = row.value;
+      const capturedAt = row.captured_at;
+      if (typeof value !== "number" || typeof capturedAt !== "number" || !Number.isFinite(value) || !Number.isFinite(capturedAt)) continue;
+      points.push({ value, capturedAt });
+    }
+    return points;
   }
 
   list(profileId?: ProfileId): ResearchRecord[] {
