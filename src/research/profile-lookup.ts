@@ -103,6 +103,10 @@ export type LookupPost = {
 export type ProfileMetadata = {
   readonly name: string | null;
   readonly about: string | null;
+  readonly picture: string | null;
+  readonly banner: string | null;
+  readonly nip05: string | null;
+  readonly website: string | null;
 };
 
 export type Cadence = {
@@ -143,6 +147,15 @@ export type ProfileLookup = {
 
 const TOKEN = /[a-z][a-z0-9]{3,23}/g;
 
+const BLANK_METADATA: ProfileMetadata = {
+  name: null,
+  about: null,
+  picture: null,
+  banner: null,
+  nip05: null,
+  website: null,
+};
+
 function textField(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
 }
@@ -152,18 +165,55 @@ function clip(value: string, limit: number): string | null {
   return value.length <= limit ? value : value.slice(0, limit);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function visibleText(value: string | null): string | null {
+  if (value === null || containsPrivateKey(value)) return null;
+  return value;
+}
+
+function httpUrl(value: unknown, limit: number): string | null {
+  const text = textField(value);
+  if (text.length === 0 || text.length > limit || containsPrivateKey(text)) return null;
+  let url: URL;
+  try {
+    url = new URL(text);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
+  if (url.username !== "" || url.password !== "") return null;
+  return text;
+}
+
+function nip05Field(value: unknown): string | null {
+  const text = textField(value);
+  if (text.length === 0 || text.length > 80 || containsPrivateKey(text)) return null;
+  const match = /^(?:[A-Za-z0-9._+-]{1,64}|_)@([A-Za-z0-9.-]+\.[A-Za-z]{2,})$/.exec(text);
+  const domain = match?.[1];
+  if (!domain || domain.includes("..")) return null;
+  const labels = domain.split(".");
+  if (labels.some((label) => label.length === 0 || label.startsWith("-") || label.endsWith("-"))) return null;
+  return text;
+}
+
 export function profileMetadata(content: string): ProfileMetadata {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
   } catch {
-    return { name: null, about: null };
+    return BLANK_METADATA;
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { name: null, about: null };
-  const record = parsed as Record<string, unknown>;
+  if (!isRecord(parsed)) return BLANK_METADATA;
   return {
-    name: clip(textField(record.display_name) || textField(record.name), NAME_LIMIT),
-    about: clip(textField(record.about), ABOUT_LIMIT),
+    name: visibleText(clip(textField(parsed.display_name) || textField(parsed.name), NAME_LIMIT)),
+    about: visibleText(clip(textField(parsed.about), ABOUT_LIMIT)),
+    picture: httpUrl(parsed.picture, 2048),
+    banner: httpUrl(parsed.banner, 2048),
+    nip05: nip05Field(parsed.nip05),
+    website: httpUrl(parsed.website, 300),
   };
 }
 
@@ -271,7 +321,7 @@ function emptyLookup(args: { npub: Npub; pubkey: HexPubkey; now: UnixSeconds }):
   return {
     npub: args.npub,
     pubkey: args.pubkey,
-    metadata: { name: null, about: null },
+    metadata: profileMetadata(""),
     cadence: patterns.cadence,
     mix: patterns.mix,
     pillars: patterns.pillars,
