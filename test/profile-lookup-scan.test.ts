@@ -162,7 +162,14 @@ describe("profile lookup on a local relay", () => {
         const report = (await response.json()) as ProfileLookup;
         expect(report.npub).toBe(author.npub);
         expect(report.pubkey).toBe(author.pubkey);
-        expect(report.metadata).toEqual({ name: "Ada Lovelace", about: "Public notes about relays." });
+        expect(report.metadata).toEqual({
+          name: "Ada Lovelace",
+          about: "Public notes about relays.",
+          picture: null,
+          banner: null,
+          nip05: null,
+          website: null,
+        });
         expect(report.cadence).toEqual({
           posts: 5,
           windowSeconds: 345_600,

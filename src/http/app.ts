@@ -22,6 +22,8 @@ import { loadProfiles } from "../profiles/load.ts";
 import { publicSigner } from "../profiles/load.ts";
 import { setProfileSigner } from "../profiles/save.ts";
 import { publishDue } from "../publisher/publish.ts";
+import { parseTimeframe } from "../research/candles.ts";
+import { buildDashboardReport } from "../research/dashboard.ts";
 import { hourHintText } from "../research/hints.ts";
 import { scanPerformance } from "../research/performance.ts";
 import { lookupProfile, lookupSubject } from "../research/profile-lookup.ts";
@@ -163,6 +165,22 @@ export function createApp(options: AppOptions) {
     const next = research.markRemixed(id, now());
     notify();
     return c.json(next);
+  });
+  app.get("/api/dashboard", async (c) => {
+    const profileId = c.req.query("profileId");
+    if (!profileId) throw new InputError("profileId", "Choose a profile.");
+    const owner = profile(profileId);
+    const timeframe = parseTimeframe(c.req.query("timeframe") ?? "1w");
+    const cadence = cadenceOf(owner);
+    const report = await buildDashboardReport({
+      profile: owner,
+      work: store,
+      research,
+      timeframe,
+      now: now(),
+      timeZone: cadence?.timezone ?? "UTC",
+    });
+    return c.json(report);
   });
   app.get("/api/performance", async (c) => {
     const profileId = c.req.query("profileId");

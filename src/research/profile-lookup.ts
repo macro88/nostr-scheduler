@@ -11,6 +11,7 @@ export const PILLAR_MIN_NOTES = 2;
 const WEEK_SECONDS = 604_800;
 const NAME_LIMIT = 80;
 const ABOUT_LIMIT = 280;
+const URL_LIMIT = 300;
 const KIND0_LIMIT = 20;
 
 const STOP = new Set([
@@ -103,6 +104,10 @@ export type LookupPost = {
 export type ProfileMetadata = {
   readonly name: string | null;
   readonly about: string | null;
+  readonly picture: string | null;
+  readonly banner: string | null;
+  readonly nip05: string | null;
+  readonly website: string | null;
 };
 
 export type Cadence = {
@@ -152,18 +157,45 @@ function clip(value: string, limit: number): string | null {
   return value.length <= limit ? value : value.slice(0, limit);
 }
 
+function httpLink(value: unknown): string | null {
+  const raw = clip(textField(value), URL_LIMIT);
+  if (!raw) return null;
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    if (parsed.username || parsed.password) return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+function nip05Of(value: unknown): string | null {
+  const raw = clip(textField(value), NAME_LIMIT);
+  if (!raw || raw.includes(" ") || !raw.includes("@")) return null;
+  return raw;
+}
+
+export function emptyMetadata(): ProfileMetadata {
+  return { name: null, about: null, picture: null, banner: null, nip05: null, website: null };
+}
+
 export function profileMetadata(content: string): ProfileMetadata {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
   } catch {
-    return { name: null, about: null };
+    return emptyMetadata();
   }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return { name: null, about: null };
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return emptyMetadata();
   const record = parsed as Record<string, unknown>;
   return {
     name: clip(textField(record.display_name) || textField(record.name), NAME_LIMIT),
     about: clip(textField(record.about), ABOUT_LIMIT),
+    picture: httpLink(record.picture),
+    banner: httpLink(record.banner),
+    nip05: nip05Of(record.nip05),
+    website: httpLink(record.website) ?? httpLink(record.url),
   };
 }
 
@@ -271,7 +303,7 @@ function emptyLookup(args: { npub: Npub; pubkey: HexPubkey; now: UnixSeconds }):
   return {
     npub: args.npub,
     pubkey: args.pubkey,
-    metadata: { name: null, about: null },
+    metadata: emptyMetadata(),
     cadence: patterns.cadence,
     mix: patterns.mix,
     pillars: patterns.pillars,

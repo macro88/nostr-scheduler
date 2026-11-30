@@ -3,6 +3,7 @@ import { InputError, unixSeconds } from "../src/domain/brand.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import {
   classifyPost,
+  emptyMetadata,
   lookupProfile,
   lookupSubject,
   profileMetadata,
@@ -94,11 +95,46 @@ describe("profileMetadata", () => {
   test("prefers display name and clips a long about", () => {
     const about = "x".repeat(300);
     expect(profileMetadata(JSON.stringify({ name: "ada", display_name: " Ada Lovelace ", about }))).toEqual({
+      ...emptyMetadata(),
       name: "Ada Lovelace",
       about: "x".repeat(280),
     });
-    expect(profileMetadata("not json")).toEqual({ name: null, about: null });
-    expect(profileMetadata(JSON.stringify({ name: "  ", about: "" }))).toEqual({ name: null, about: null });
+    expect(profileMetadata("not json")).toEqual(emptyMetadata());
+    expect(profileMetadata(JSON.stringify({ name: "  ", about: "" }))).toEqual(emptyMetadata());
+  });
+
+  test("keeps http picture, banner, nip05, and website, and drops unsafe urls", () => {
+    expect(
+      profileMetadata(
+        JSON.stringify({
+          name: "macro88",
+          picture: "https://cdn.example/a.png",
+          banner: "http://cdn.example/b.jpg",
+          nip05: "macro88@exosquare.com",
+          website: "https://github.com/macro88",
+        }),
+      ),
+    ).toEqual({
+      name: "macro88",
+      about: null,
+      picture: "https://cdn.example/a.png",
+      banner: "http://cdn.example/b.jpg",
+      nip05: "macro88@exosquare.com",
+      website: "https://github.com/macro88",
+    });
+    expect(
+      profileMetadata(
+        JSON.stringify({
+          picture: "javascript:alert(1)",
+          banner: "https://user:pass@cdn.example/b.jpg",
+          nip05: "not-an-address",
+          url: "https://example.com/fallback",
+        }),
+      ),
+    ).toEqual({
+      ...emptyMetadata(),
+      website: "https://example.com/fallback",
+    });
   });
 });
 
@@ -113,7 +149,7 @@ describe("lookupProfile", () => {
     });
     expect(report.relayQueries).toBe(0);
     expect(report.cadence.posts).toBe(0);
-    expect(report.metadata).toEqual({ name: null, about: null });
+    expect(report.metadata).toEqual(emptyMetadata());
     expect(report.pillars).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import type { HexPubkey, RelayUrl } from "../domain/brand.ts";
+import type { HexPubkey, RelayUrl, UnixSeconds } from "../domain/brand.ts";
 import { parseRawEvent, type RawEvent } from "../domain/event.ts";
 import type { OutlierSignals } from "../domain/research.ts";
 import { fetchFromRelay } from "../test-relay/client.ts";
@@ -94,14 +94,21 @@ export async function loadAuthorEvents(
   return newest(merged.values(), (event) => allowed.has(event.kind) && event.pubkey === author, limit);
 }
 
-export async function loadSignalTallies(
+export type SignalHit = {
+  readonly at: UnixSeconds;
+  readonly noteId: string;
+  readonly field: keyof SignalTally;
+};
+
+export async function loadSignalHits(
   notes: readonly RawEvent[],
   relays: readonly RelayUrl[],
   queries: RelayQueries,
-): Promise<Map<string, SignalTally>> {
-  const counts = new Map<string, SignalTally>();
-  for (const note of notes) counts.set(note.id, emptyTally());
-  if (notes.length === 0) return counts;
+): Promise<{ tallies: Map<string, SignalTally>; hits: SignalHit[] }> {
+  const tallies = new Map<string, SignalTally>();
+  const hits: SignalHit[] = [];
+  for (const note of notes) tallies.set(note.id, emptyTally());
+  if (notes.length === 0) return { tallies, hits };
   const ids = notes.map((note) => note.id);
   const events = await readPublicEvents(relays, { kinds: signalKinds(), "#e": ids }, queries);
   const noteIds = new Set<string>(ids);
@@ -115,12 +122,22 @@ export async function loadSignalTallies(
       tagged.add(target);
     }
     for (const target of tagged) {
-      const tally = counts.get(target);
+      const tally = tallies.get(target);
       if (!tally) continue;
       tally[field] += 1;
+      hits.push({ at: event.created_at, noteId: target, field });
     }
   }
-  return counts;
+  return { tallies, hits };
+}
+
+export async function loadSignalTallies(
+  notes: readonly RawEvent[],
+  relays: readonly RelayUrl[],
+  queries: RelayQueries,
+): Promise<Map<string, SignalTally>> {
+  const loaded = await loadSignalHits(notes, relays, queries);
+  return loaded.tallies;
 }
 
 export function signalsOf(tally: SignalTally): OutlierSignals {
