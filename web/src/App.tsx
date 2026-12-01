@@ -61,6 +61,10 @@ export function App() {
     if (index < 0 || index > 8) return title;
     return `${title} ${index + 1}`;
   };
+  const openView = (name: View) => {
+    setManage(false);
+    setView(name);
+  };
 
   useEffect(() => {
     if (!profileId && profiles.data?.[0]) setProfileId(profiles.data[0].id);
@@ -105,7 +109,7 @@ export function App() {
       if (menuOpen) return;
       if (!singleKeyActive(shortcuts, event.target)) return;
       const choice = views[Number(event.key) - 1];
-      if (choice) setView(choice);
+      if (choice) openView(choice);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -259,7 +263,7 @@ export function App() {
                 data-testid={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
                 aria-label={sectionLabel(name)}
-                onClick={() => setView(name)}
+                onClick={() => openView(name)}
               >
                 {sections[name]}
               </button>
@@ -273,7 +277,7 @@ export function App() {
                 data-testid={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
                 aria-label={sectionLabel(name)}
-                onClick={() => setView(name)}
+                onClick={() => openView(name)}
               >
                 {sections[name]}
               </button>
