@@ -329,18 +329,28 @@ function Avatar({ src, letter }: { src: string | null; letter: string }) {
   );
 }
 
+const METRIC_ORDER: readonly MetricId[] = ["engagement", "notes", "replies", "zaps", "followers", "following"];
+
+function formatHour(hour: number): string {
+  return `${String(hour).padStart(2, "0")}:00`;
+}
+
+function orderedCharts(charts: readonly MetricSeries[]): MetricSeries[] {
+  return [...charts].sort((left, right) => METRIC_ORDER.indexOf(left.id) - METRIC_ORDER.indexOf(right.id));
+}
+
 function CandleSvg({ candles }: { candles: readonly Candle[] }) {
-  const width = 320;
-  const height = 96;
-  const padTop = 8;
-  const padBottom = 8;
+  const width = 160;
+  const height = 36;
+  const padTop = 4;
+  const padBottom = 4;
   const low = Math.min(...candles.map((candle) => candle.low));
   const high = Math.max(...candles.map((candle) => candle.high));
   const min = low === high ? Math.max(0, low - 1) : low;
   const max = low === high ? low + 1 : high;
   const span = max - min;
   const slot = width / candles.length;
-  const bodyWidth = candles.length === 1 ? 36 : Math.max(3, Math.min(14, slot * 0.55));
+  const bodyWidth = candles.length === 1 ? 10 : Math.max(2, Math.min(8, slot * 0.55));
   const plot = height - padTop - padBottom;
   const y = (value: number) => padTop + ((max - value) / span) * plot;
   return (
@@ -351,7 +361,7 @@ function CandleSvg({ candles }: { candles: readonly Candle[] }) {
         const yOpen = y(candle.open);
         const yClose = y(candle.close);
         const flat = candle.close === candle.open;
-        const body = flat ? 4 : Math.max(2, Math.abs(yClose - yOpen));
+        const body = flat ? 3 : Math.max(2, Math.abs(yClose - yOpen));
         const top = flat ? yClose - body / 2 : Math.min(yOpen, yClose);
         const tone = candle.close > candle.open ? "up" : candle.close < candle.open ? "down" : "flat";
         return (
@@ -365,28 +375,34 @@ function CandleSvg({ candles }: { candles: readonly Candle[] }) {
   );
 }
 
-function Charts({ charts }: { charts: readonly MetricSeries[] }) {
+function MetricsTable({ charts }: { charts: readonly MetricSeries[] }) {
   return (
-    <div className="dashboard-metrics">
-      {charts.map((series) => {
-        const last = series.candles[series.candles.length - 1];
-        return (
-          <figure key={series.id} className="dashboard-metric" data-testid={`dashboard-metric-${series.id}`}>
-            <figcaption>
-              <p className="dashboard-metric-label">{series.label}</p>
-              <p className="dashboard-metric-value" data-testid={`dashboard-${series.id}-close`}>
-                {last ? formatCount(last.close) : "—"}
-              </p>
-              <p className="dashboard-metric-delta">{reading(series)}</p>
-            </figcaption>
-            {series.candles.length > 0 ? (
-              <CandleSvg candles={series.candles} />
-            ) : (
-              <p className="dashboard-metric-empty">History builds as you revisit</p>
-            )}
-          </figure>
-        );
-      })}
+    <div className="dashboard-table-wrap" tabIndex={0} role="region" aria-labelledby="dashboard-charts-title">
+      <table className="dashboard-table">
+        <thead>
+          <tr>
+            <th scope="col">Metric</th>
+            <th scope="col">Now</th>
+            <th scope="col">Change</th>
+            <th scope="col">Trend</th>
+          </tr>
+        </thead>
+        <tbody>
+          {orderedCharts(charts).map((series) => {
+            const last = series.candles[series.candles.length - 1];
+            return (
+              <tr key={series.id} className="dashboard-metric" data-testid={`dashboard-metric-${series.id}`}>
+                <th scope="row">{series.label}</th>
+                <td className="dashboard-metric-value" data-testid={`dashboard-${series.id}-close`}>
+                  {last ? formatCount(last.close) : "—"}
+                </td>
+                <td className="dashboard-metric-delta">{reading(series)}</td>
+                <td>{series.candles.length > 0 ? <CandleSvg candles={series.candles} /> : "—"}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -396,13 +412,24 @@ function Heat({ heat }: { heat: DashboardView["heat"] }) {
   const maxEngagement = Math.max(...heat.hours.map((row) => row.engagement), 0);
   const posts = heat.hours.reduce((sum, row) => sum + row.posts, 0);
   const responses = heat.hours.reduce((sum, row) => sum + row.engagement, 0);
-  const marks = heat.preferred.map((hour) => `${String(hour).padStart(2, "0")}:00`);
+  const marks = heat.preferred.map((hour) => formatHour(hour));
+  const active = heat.hours.filter((row) => row.posts > 0 || row.engagement > 0 || heat.preferred.includes(row.hour));
   const label = `${posts} posts and ${responses} responses by hour in ${zoneName(heat.timezone)}.${marks.length > 0 ? ` Preferred hours ${marks.join(", ")}.` : ""}`;
   const bar = (value: number, max: number) => (value <= 0 || max <= 0 ? "0px" : `max(4px, ${(value / max) * 100}%)`);
   return (
-    <section aria-labelledby="dashboard-heat-title">
+    <section className="dashboard-hours" aria-labelledby="dashboard-heat-title">
       <h2 id="dashboard-heat-title">When posts draw a response</h2>
-      <p className="page-kicker">Hours in {zoneName(heat.timezone)}. The wide bar is posts. The thin bar is responses on those posts.</p>
+      <p className="page-kicker">
+        Hours in {zoneName(heat.timezone)}. The solid bar is posts. The thin bar is responses on those posts.
+      </p>
+      {marks.length > 0 ? (
+        <p className="dashboard-preferred">Preferred hours {marks.join(", ")}.</p>
+      ) : (
+        <p className="page-kicker">No preferred hours are set on this profile.</p>
+      )}
+      {posts === 0 && responses === 0 ? (
+        <p>No posts in this window to place by hour.</p>
+      ) : null}
       <div className="dashboard-heat" role="img" aria-label={label} data-testid="dashboard-heat">
         {heat.hours.map((row) => (
           <div key={row.hour} className={heat.preferred.includes(row.hour) ? "dashboard-heat-col is-preferred" : "dashboard-heat-col"}>
@@ -411,10 +438,31 @@ function Heat({ heat }: { heat: DashboardView["heat"] }) {
               <span className="dashboard-heat-engagement" style={{ height: bar(row.engagement, maxEngagement) }} />
             </div>
             <span className="dashboard-heat-tick" />
-            <span className="dashboard-heat-label">{row.hour % 6 === 0 ? String(row.hour) : ""}</span>
+            <span className="dashboard-heat-label">{row.hour % 6 === 0 ? formatHour(row.hour) : ""}</span>
           </div>
         ))}
       </div>
+      {active.length > 0 ? (
+        <table className="dashboard-hour-table">
+          <caption className="sr">Hours with posts, responses, or a preferred mark</caption>
+          <thead>
+            <tr>
+              <th scope="col">Hour</th>
+              <th scope="col">Posts</th>
+              <th scope="col">Responses</th>
+            </tr>
+          </thead>
+          <tbody>
+            {active.map((row) => (
+              <tr key={row.hour} className={heat.preferred.includes(row.hour) ? "is-preferred" : undefined}>
+                <th scope="row">{formatHour(row.hour)}</th>
+                <td>{formatCount(row.posts)}</td>
+                <td>{formatCount(row.engagement)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
     </section>
   );
 }
@@ -423,21 +471,22 @@ function Strip({ strip }: { strip: DashboardView["strip"] }) {
   if (strip.top.length === 0 && strip.bottom.length === 0) {
     return (
       <section aria-labelledby="dashboard-strip-title">
-        <h2 id="dashboard-strip-title">On your notes</h2>
+        <h2 id="dashboard-strip-title">Which notes drew a response</h2>
         <p>Fewer than five public notes, so there is no top or bottom yet.</p>
       </section>
     );
   }
   return (
     <section aria-labelledby="dashboard-strip-title" data-testid="dashboard-strip">
-      <h2 id="dashboard-strip-title">On your notes</h2>
+      <h2 id="dashboard-strip-title">Which notes drew a response</h2>
+      <p className="page-kicker">Multiplier is this note against the rest of the scan. It is not a forecast.</p>
       <div className="dashboard-strip">
         <div>
-          <h3>Do more</h3>
+          <h3>Drew more</h3>
           <NoteList notes={strip.top} />
         </div>
         <div>
-          <h3>Do less</h3>
+          <h3>Drew less</h3>
           <NoteList notes={strip.bottom} />
         </div>
       </div>
@@ -475,98 +524,109 @@ export function Dashboard({ profileId, onOpen }: { profileId: string; onOpen: (v
   const data = reportQuery.data;
   const fresh = data && data.timeframe === timeframe ? data : undefined;
   const surface = usePendingSurface(reportQuery.isPending && !data);
-  const card = fresh?.card ?? data?.card;
+  const report = fresh ?? data;
+  const card = report?.card;
   const letter = (card?.name ?? card?.npub ?? "?").trim().charAt(0).toUpperCase() || "?";
 
   return (
     <section className="dashboard" data-testid="dashboard" aria-label="Dashboard" aria-busy={reportQuery.isFetching}>
-      <div className="dashboard-body">
+      <div className="dashboard-shell">
         <div className="page-head compact">
           <div className="title-row">
             <h1 id="section-title" tabIndex={-1}>
               Dashboard
             </h1>
-            <p className="page-kicker">Latest posts on your relays. Charts follow the timeframe. This page does not sign or send.</p>
+            <p className="page-kicker">
+              {report ? `Updated ${formatWhen(report.scannedAt)}. ` : null}
+              Latest posts on your relays. This page does not sign or send.
+            </p>
           </div>
         </div>
-      </div>
-      {reportQuery.isPending && !data && !surface.loading ? <p className="sr">Loading dashboard</p> : null}
-      {surface.loading || reportQuery.isError ? (
-        <div className="dashboard-body">
-          <LoadingBlock pending={surface.loading} label="Loading dashboard" />
-          {reportQuery.isError ? <InlineError error={reportQuery.error} fallback="The dashboard could not be loaded. Try again." /> : null}
-        </div>
-      ) : null}
-      {card && data ? (
-        <>
-          <article className="dashboard-card" data-testid="dashboard-card" aria-labelledby="dashboard-name">
-            <Banner src={card.banner} />
-            <div className="dashboard-card-body">
-              <div className="dashboard-avatar-wrap">
-                <Avatar src={card.picture} letter={letter} />
-              </div>
-              <div className="dashboard-id">
-                <div className="dashboard-id-main">
-                  <p id="dashboard-name" className="dashboard-name" data-testid="dashboard-name">
-                    {card.name ?? shortNpub(card.npub)}
-                  </p>
-                  <p data-testid="dashboard-nip05">{card.nip05 ?? shortNpub(card.npub)}</p>
-                  {card.about ? (
-                    <p className="dashboard-about" data-testid="dashboard-about">
-                      {card.about}
-                    </p>
-                  ) : null}
-                  {card.website ? (
-                    <a className="dashboard-website" href={card.website} rel="noreferrer" target="_blank" data-testid="dashboard-website">
-                      {websiteLabel(card.website)}
-                      <span className="sr"> (opens in a new tab)</span>
-                    </a>
-                  ) : null}
-                  <p className="page-kicker" data-testid="dashboard-cadence">
-                    {cadenceLine((fresh ?? data).cadence)}
-                  </p>
-                </div>
-                <div className="dashboard-counts">
-                  <p data-testid="dashboard-following">
-                    <strong>{card.following === null ? "—" : formatCount(card.following)}</strong> following
-                  </p>
-                  <p data-testid="dashboard-followers">
-                    <strong>{card.followers === null ? "—" : formatCount(card.followers)}</strong> followers
-                  </p>
-                  {card.followers === null ? <p className="page-kicker">Followers are not counted on these relays.</p> : null}
-                  {card.joinedAt !== null ? <p className="page-kicker">First note {formatDay(card.joinedAt, (fresh ?? data).heat.timezone)}</p> : null}
-                </div>
-              </div>
-              <ul className="dashboard-stats">
-                {(
-                  [
-                    ["Notes", (fresh ?? data).mix.note],
-                    ["Replies", (fresh ?? data).mix.reply],
-                    ["Quotes", (fresh ?? data).mix.quote],
-                    ["Reposts", (fresh ?? data).mix.repost],
-                    ["Zaps", card.zaps],
-                    ["Relays", card.relays],
-                  ] as const
-                ).map(([label, value]) => (
-                  <li key={label} className="dashboard-stat" data-testid={`dashboard-stat-${label.toLowerCase()}`}>
-                    <strong>{formatCount(value)}</strong>
-                    <span>{label}</span>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </article>
-          <div className="dashboard-body">
-            {data.relayWarning ? (
+        {reportQuery.isPending && !data && !surface.loading ? <p className="sr">Loading dashboard</p> : null}
+        {surface.loading || reportQuery.isError ? (
+          <>
+            <LoadingBlock pending={surface.loading} label="Loading dashboard" />
+            {reportQuery.isError ? <InlineError error={reportQuery.error} fallback="The dashboard could not be loaded. Try again." /> : null}
+          </>
+        ) : null}
+        {card && report ? (
+          <>
+            {report.relayWarning ? (
               <p className="dashboard-warning" role="status" data-testid="dashboard-warning">
-                {data.relayWarning}
+                {report.relayWarning}
               </p>
             ) : null}
+            {fresh ? (
+              <section className="dashboard-now" aria-labelledby="dashboard-queue-title">
+                <div className="dashboard-section-head">
+                  <h2 id="dashboard-queue-title">Needs you</h2>
+                  <p className="page-kicker">Open the matching section. Counts are live from this machine.</p>
+                </div>
+                <div className="dashboard-queue" data-testid="dashboard-queue">
+                  <button type="button" className="dashboard-queue-stat" data-testid="dashboard-drafts" onClick={() => onOpen("compose")}>
+                    <strong>{fresh.queue.drafts}</strong>
+                    <span>Drafts</span>
+                  </button>
+                  <button type="button" className="dashboard-queue-stat" data-testid="dashboard-unsigned" onClick={() => onOpen("sign")}>
+                    <strong>{fresh.queue.unsigned}</strong>
+                    <span>To sign</span>
+                  </button>
+                  <button type="button" className="dashboard-queue-stat" data-testid="dashboard-queued" onClick={() => onOpen("calendar")}>
+                    <strong>{fresh.queue.queued}</strong>
+                    <span>Queued</span>
+                  </button>
+                  <div className="dashboard-queue-stat" data-testid="dashboard-sent">
+                    <strong>{fresh.queue.sent7d}</strong>
+                    <span>Sent in 7 days</span>
+                  </div>
+                </div>
+              </section>
+            ) : null}
+            <article className="dashboard-card" data-testid="dashboard-card" aria-labelledby="dashboard-name">
+              <Banner src={card.banner} />
+              <div className="dashboard-card-body">
+                <div className="dashboard-avatar-wrap">
+                  <Avatar src={card.picture} letter={letter} />
+                </div>
+                <div className="dashboard-id">
+                  <div className="dashboard-id-main">
+                    <p id="dashboard-name" className="dashboard-name" data-testid="dashboard-name">
+                      {card.name ?? shortNpub(card.npub)}
+                    </p>
+                    <p data-testid="dashboard-nip05">{card.nip05 ?? shortNpub(card.npub)}</p>
+                    {card.about ? (
+                      <p className="dashboard-about" data-testid="dashboard-about">
+                        {card.about}
+                      </p>
+                    ) : null}
+                    {card.website ? (
+                      <a className="dashboard-website" href={card.website} rel="noreferrer" target="_blank" data-testid="dashboard-website">
+                        {websiteLabel(card.website)}
+                        <span className="sr"> (opens in a new tab)</span>
+                      </a>
+                    ) : null}
+                    <p className="page-kicker" data-testid="dashboard-cadence">
+                      {cadenceLine(report.cadence)}
+                    </p>
+                  </div>
+                  <div className="dashboard-counts">
+                    <p data-testid="dashboard-following">
+                      <strong>{card.following === null ? "—" : formatCount(card.following)}</strong> following
+                    </p>
+                    <p data-testid="dashboard-followers">
+                      <strong>{card.followers === null ? "—" : formatCount(card.followers)}</strong> followers
+                    </p>
+                    {card.followers === null ? <p className="page-kicker">Followers are not counted on these relays.</p> : null}
+                    {card.joinedAt !== null ? <p className="page-kicker">First note {formatDay(card.joinedAt, report.heat.timezone)}</p> : null}
+                  </div>
+                </div>
+              </div>
+            </article>
             <section aria-labelledby="dashboard-charts-title">
               <div className="dashboard-chart-head">
                 <div>
-                  <h2 id="dashboard-charts-title">Over time</h2>
-                  <p className="page-kicker">Updated {formatWhen((fresh ?? data).scannedAt)}</p>
+                  <h2 id="dashboard-charts-title">This window</h2>
+                  <p className="page-kicker">Counts from the selected timeframe. Empty history means this machine has not scanned that metric yet.</p>
                 </div>
                 <div className="seg" role="group" aria-label="Timeframe" data-testid="dashboard-timeframe">
                   {FRAMES.map((frame) => (
@@ -582,38 +642,30 @@ export function Dashboard({ profileId, onOpen }: { profileId: string; onOpen: (v
                   ))}
                 </div>
               </div>
-              {fresh ? <Charts charts={fresh.charts} /> : <p className="sr">Loading charts</p>}
+              {fresh ? <MetricsTable charts={fresh.charts} /> : <p className="sr">Loading charts</p>}
+              <ul className="dashboard-stats">
+                {(
+                  [
+                    ["Notes", report.mix.note],
+                    ["Replies", report.mix.reply],
+                    ["Quotes", report.mix.quote],
+                    ["Reposts", report.mix.repost],
+                    ["Zaps", card.zaps],
+                    ["Relays", card.relays],
+                  ] as const
+                ).map(([label, value]) => (
+                  <li key={label} className="dashboard-stat" data-testid={`dashboard-stat-${label.toLowerCase()}`}>
+                    <strong>{formatCount(value)}</strong>
+                    <span>{label} in this scan</span>
+                  </li>
+                ))}
+              </ul>
             </section>
-            {fresh ? (
-              <div className="dashboard-split">
-                <section aria-labelledby="dashboard-queue-title">
-                  <h2 id="dashboard-queue-title">Queue</h2>
-                  <div className="dashboard-queue" data-testid="dashboard-queue">
-                    <button type="button" className="dashboard-queue-stat" data-testid="dashboard-drafts" onClick={() => onOpen("compose")}>
-                      <strong>{fresh.queue.drafts}</strong>
-                      <span>Drafts</span>
-                    </button>
-                    <button type="button" className="dashboard-queue-stat" data-testid="dashboard-unsigned" onClick={() => onOpen("sign")}>
-                      <strong>{fresh.queue.unsigned}</strong>
-                      <span>To sign</span>
-                    </button>
-                    <button type="button" className="dashboard-queue-stat" data-testid="dashboard-queued" onClick={() => onOpen("calendar")}>
-                      <strong>{fresh.queue.queued}</strong>
-                      <span>Queued</span>
-                    </button>
-                    <div className="dashboard-queue-stat" data-testid="dashboard-sent">
-                      <strong>{fresh.queue.sent7d}</strong>
-                      <span>Sent in 7 days</span>
-                    </div>
-                  </div>
-                </section>
-                <Heat heat={fresh.heat} />
-              </div>
-            ) : null}
+            {fresh ? <Heat heat={fresh.heat} /> : null}
             {fresh ? <Strip strip={fresh.strip} /> : null}
-          </div>
-        </>
-      ) : null}
+          </>
+        ) : null}
+      </div>
     </section>
   );
 }

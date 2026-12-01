@@ -22,15 +22,15 @@ import { Toaster } from "./toasts";
 
 const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup", "dashboard", "team"] as const;
 type View = (typeof views)[number];
-const primaryViews = ["inbox", "compose", "board", "sign"] as const satisfies readonly View[];
-const moreViews = ["dashboard", "calendar", "log", "outliers", "research", "performance", "lookup", "team"] as const satisfies readonly View[];
+const primaryViews = ["dashboard", "inbox", "compose", "board", "sign"] as const satisfies readonly View[];
+const moreViews = ["calendar", "log", "outliers", "research", "performance", "lookup", "team"] as const satisfies readonly View[];
 
 export function App() {
   const queryClient = useQueryClient();
   const theme = useTheme();
   const profiles = useQuery({ queryKey: ["profiles"], queryFn: () => api<Profile[]>("/api/profiles") });
   const [profileId, setProfileId] = useState("");
-  const [view, setView] = useState<View>("inbox");
+  const [view, setView] = useState<View>("dashboard");
   const [shortcuts, setShortcuts] = useState(() => readShortcutsEnabled(typeof localStorage === "undefined" ? null : localStorage));
   const [menuOpen, setMenuOpen] = useState(false);
   const [manage, setManage] = useState(false);

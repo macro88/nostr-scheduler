@@ -88,6 +88,7 @@ async function setScheme(page: Page, scheme: "light" | "dark") {
   await page.evaluate(() => new Promise((resolve) => {
     requestAnimationFrame(() => requestAnimationFrame(() => resolve(undefined)));
   }));
+  await expect.poll(() => page.locator("html").getAttribute("data-scheme")).toBe(scheme);
 }
 
 function profileFile(signer: { npub: string; pubkey: string }, relay: string) {
@@ -157,6 +158,7 @@ test("keyboard approve, reject with undo, and schedule", async ({ page }) => {
     draft: { type: "note", content: "Keyboard note", proposedFireAt: fireAt },
   });
   await page.reload();
+  await goToSection(page, "inbox");
   await page.getByTestId("suggestion").focus();
   await page.keyboard.press("a");
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Approved" })).toBeVisible();
@@ -167,6 +169,7 @@ test("keyboard approve, reject with undo, and schedule", async ({ page }) => {
     draft: { type: "note", content: "Undo note", proposedFireAt: fireAt },
   });
   await page.reload();
+  await goToSection(page, "inbox");
   await page.getByTestId("suggestion").focus();
   await page.keyboard.press("r");
   await page.getByTestId("reject-reason").fill("not now");
@@ -200,6 +203,7 @@ test("empty, loading, and error states", async ({ page }) => {
   });
   await page.route("**/api/log", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "[]" }));
   await page.goto("/");
+  await goToSection(page, "inbox");
   await expect(page.getByTestId("empty")).toContainText("Nothing is waiting.");
   await goToSection(page, "calendar");
   await expect(page.getByTestId("empty")).toContainText("No notes in the queue.");
@@ -209,14 +213,15 @@ test("empty, loading, and error states", async ({ page }) => {
   await expect(page.getByTestId("empty")).toContainText("Nothing is waiting to be signed.");
 
   itemsMode = "slow";
-  await page.getByTestId("nav-inbox").click();
   await page.reload();
+  await goToSection(page, "inbox");
   await expect(page.getByTestId("skeleton")).toBeVisible();
   await expect(page.getByText("Nothing is waiting.")).toHaveCount(0);
   await expect(page.getByTestId("empty")).toContainText("Nothing is waiting.");
 
   itemsMode = "error";
   await page.reload();
+  await goToSection(page, "inbox");
   await expect(page.getByTestId("inline-error").locator("p").first()).toContainText("Try again");
   await expect(page.getByTestId("inline-error").locator("p").first()).not.toContainText("exploded");
   await relay.stop();
@@ -238,10 +243,11 @@ test("single-key shortcuts turn off and stay out of text fields", async ({ page 
   await page.reload();
   await page.getByTestId("profile").click();
   await page.keyboard.press("2");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Inbox");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Dashboard");
   await page.getByTestId("shortcuts").uncheck();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("profile")).toBeFocused();
+  await goToSection(page, "inbox");
   await page.getByTestId("suggestion").focus();
   await page.keyboard.press("a");
   await expect(page.locator("[data-sonner-toast]")).toHaveCount(0);
@@ -251,6 +257,7 @@ test("single-key shortcuts turn off and stay out of text fields", async ({ page 
   await expect(page.getByTestId("shortcuts")).not.toBeChecked();
   await page.getByTestId("shortcuts").check();
   await page.keyboard.press("Escape");
+  await goToSection(page, "inbox");
   await page.getByTestId("suggestion").focus();
   await page.keyboard.press("a");
   await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Approved" })).toBeVisible();
@@ -472,7 +479,7 @@ test("narrow screens keep navigation and queue controls reachable", async ({ pag
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
-  for (const name of ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) await expectInView(page, `nav-${name}`);
+  for (const name of ["dashboard", "inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) await expectInView(page, `nav-${name}`);
   await goToSection(page, "calendar");
   for (const name of ["prev", "view-week", "view-day", "next", "publish-due"]) await expectInView(page, name);
   await relay.stop();
@@ -692,7 +699,7 @@ test("axe finds no serious or critical issues", async ({ page }) => {
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
-  for (const name of ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) {
+  for (const name of ["dashboard", "inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) {
     await goToSection(page, name);
     for (const theme of ["light", "dark"] as const) {
       await setScheme(page, theme);

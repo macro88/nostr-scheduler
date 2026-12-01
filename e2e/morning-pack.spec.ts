@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
+import { goToSection } from "./nav.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { ResearchStore } from "../src/research/store.ts";
 import { LocalRelay } from "../src/test-relay/relay.ts";
@@ -98,6 +99,7 @@ test("shows a morning pack and leaves briefs unqueued", async ({ page }) => {
     });
   }
   await page.reload();
+  await goToSection(page, "inbox");
   await expect(page.getByRole("heading", { name: "Morning pack" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Today" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Daily brief" })).toBeVisible();
