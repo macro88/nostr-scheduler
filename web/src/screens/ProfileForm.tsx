@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { fieldCollapse, fieldExpand, transitionsReduced } from "@macro88/theme-nostr";
 import { Badge, Button, ConfirmSheet, FormMessage, Input, RadioGroup, Switch } from "@macro88/ui";
 import { api, type Profile } from "../api";
+import { BunkerQrScan } from "../BunkerQrScan";
 import { containsPrivateKey } from "../../../src/domain/private-key.js";
 import { isNpub, shortNpub } from "../npub";
 import { notifySuccess } from "../toasts";
@@ -130,6 +131,7 @@ export function ProfileForm({
   const [secretField, setSecretField] = useState<SecretField>(null);
   const [npubError, setNpubError] = useState("");
   const [formError, setFormError] = useState("");
+  const [scanError, setScanError] = useState("");
   const [pending, setPending] = useState(false);
   const bunkerWrap = useRef<HTMLDivElement>(null);
   const npubWrap = useRef<HTMLDivElement>(null);
@@ -458,9 +460,21 @@ export function ProfileForm({
                     className="mono"
                     label="Bunker link"
                     placeholder="bunker://"
+                    hint="Scan the QR from Amber, or paste the bunker link."
                     value={bunker}
-                    error={secretField === "bunker" ? secretWarning : undefined}
-                    onChange={(event) => take("bunker", event.target.value, setBunker)}
+                    error={secretField === "bunker" ? secretWarning : scanError || undefined}
+                    onChange={(event) => {
+                      setScanError("");
+                      take("bunker", event.target.value, setBunker);
+                    }}
+                  />
+                  <BunkerQrScan
+                    disabled={pending}
+                    onUri={(uri) => {
+                      setScanError("");
+                      take("bunker", uri, setBunker);
+                    }}
+                    onError={setScanError}
                   />
                 </motion.div>
               )}

@@ -2597,6 +2597,22 @@ html[data-fit="stack"] .remix-work { grid-template-columns: minmax(0, 1fr); }
   cursor: pointer;
   color: var(--color-muted);
 }
+.bunker-scan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin-top: var(--space-8);
+}
+.bunker-scan .pair-row {
+  margin-bottom: 0;
+}
+.bunker-qr-preview {
+  width: min(220px, 100%);
+  aspect-ratio: 1;
+  object-fit: cover;
+  border: 1px solid var(--color-border);
+  background: #000;
+}
 @container compose-stage (inline-size >= 840px) {
   .compose-preview.note-preview {
     height: auto;
