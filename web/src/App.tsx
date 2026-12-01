@@ -10,6 +10,7 @@ import { Inbox } from "./screens/Inbox";
 import { Remix } from "./screens/Remix";
 import { Log } from "./screens/Log";
 import { Outliers } from "./screens/Outliers";
+import { Dashboard } from "./screens/Dashboard";
 import { Lookup } from "./screens/Lookup";
 import { Performance } from "./screens/Performance";
 import { FirstRun } from "./screens/FirstRun";
@@ -18,10 +19,10 @@ import { Sign } from "./screens/Sign";
 import { useTheme } from "./theme/mode";
 import { Toaster } from "./toasts";
 
-const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup"] as const;
+const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup", "dashboard"] as const;
 type View = (typeof views)[number];
 const primaryViews = ["inbox", "compose", "board", "sign"] as const satisfies readonly View[];
-const moreViews = ["calendar", "log", "outliers", "research", "performance", "lookup"] as const satisfies readonly View[];
+const moreViews = ["dashboard", "calendar", "log", "outliers", "research", "performance", "lookup"] as const satisfies readonly View[];
 
 export function App() {
   const queryClient = useQueryClient();
@@ -50,6 +51,13 @@ export function App() {
     research: "Research",
     performance: "Performance",
     lookup: "Lookup",
+    dashboard: "Dashboard",
+  };
+  const sectionLabel = (name: View) => {
+    const index = views.indexOf(name);
+    const title = sections[name];
+    if (index < 0 || index > 8) return title;
+    return `${title} ${index + 1}`;
   };
 
   useEffect(() => {
@@ -248,7 +256,7 @@ export function App() {
                 type="button"
                 data-testid={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
-                aria-label={`${sections[name]} ${views.indexOf(name) + 1}`}
+                aria-label={sectionLabel(name)}
                 onClick={() => setView(name)}
               >
                 {sections[name]}
@@ -262,7 +270,7 @@ export function App() {
                 type="button"
                 data-testid={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
-                aria-label={`${sections[name]} ${views.indexOf(name) + 1}`}
+                aria-label={sectionLabel(name)}
                 onClick={() => setView(name)}
               >
                 {sections[name]}
@@ -335,6 +343,7 @@ export function App() {
         {selected && !manage && !repair && view === "log" ? <Log /> : null}
         {selected && !manage && !repair && view === "outliers" ? <Outliers profileId={selected.id} /> : null}
         {selected && !manage && !repair && view === "performance" ? <Performance profileId={selected.id} /> : null}
+        {selected && !manage && !repair && view === "dashboard" ? <Dashboard profileId={selected.id} onOpen={setView} /> : null}
         {selected && !manage && !repair && view === "lookup" ? <Lookup profileId={selected.id} /> : null}
         {selected && !manage && !repair && view === "sign" ? <Sign profile={selected} /> : null}
       </main>

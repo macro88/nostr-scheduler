@@ -23,11 +23,12 @@ import { publicSigner } from "../profiles/load.ts";
 import { setProfileSigner } from "../profiles/save.ts";
 import { publishDue } from "../publisher/publish.ts";
 import { hourHintText } from "../research/hints.ts";
+import { loadDashboard, parseTimeframe, type QueueFact } from "../research/dashboard.ts";
 import { scanPerformance } from "../research/performance.ts";
 import { lookupProfile, lookupSubject } from "../research/profile-lookup.ts";
 import { ResearchStore } from "../research/store.ts";
 import { publishToRelay } from "../test-relay/client.ts";
-import type { Profile, UnixSeconds } from "../domain/types.ts";
+import type { Profile, UnixSeconds, WorkItem } from "../domain/types.ts";
 import { WorkStore } from "../work/store.ts";
 import { contextFor } from "./context.ts";
 import {
@@ -64,6 +65,14 @@ export type AppOptions = {
   now?: () => UnixSeconds;
   staticDir?: string;
 };
+
+function queueFact(item: WorkItem): QueueFact {
+  if (item.status === "sent") return { status: "sent", publishedAt: item.publishedAt };
+  if (item.status === "draft" || item.status === "suggestion" || item.status === "approved" || item.status === "signed" || item.status === "queued") {
+    return { status: item.status };
+  }
+  return { status: "other" };
+}
 
 function itemView(item: ReturnType<WorkStore["get"]>) {
   const events =
@@ -194,6 +203,27 @@ export function createApp(options: AppOptions) {
       pubkey: subject.pubkey,
       relays: owner.relays.configured,
       now: now(),
+    });
+    return c.json(report);
+  });
+  app.get("/api/dashboard", async (c) => {
+    const profileId = c.req.query("profileId");
+    if (!profileId) throw new InputError("profileId", "Choose a profile.");
+    const owner = profile(profileId);
+    const timeframe = parseTimeframe(c.req.query("timeframe"));
+    const cadence = cadenceOf(owner);
+    const report = await loadDashboard({
+      profileId: owner.id,
+      npub: owner.npub,
+      pubkey: owner.pubkey,
+      relays: owner.relays.configured,
+      relayCount: owner.relays.configured.length,
+      timeframe,
+      now: now(),
+      timeZone: cadence?.timezone ?? "UTC",
+      preferredHours: cadence ? cadence.preferredHours : [],
+      queue: store.list(owner.id).map(queueFact),
+      snapshots: research,
     });
     return c.json(report);
   });

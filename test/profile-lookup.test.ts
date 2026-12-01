@@ -90,15 +90,48 @@ describe("profilePatterns", () => {
   });
 });
 
+const blankMeta = {
+  name: null,
+  about: null,
+  picture: null,
+  banner: null,
+  nip05: null,
+  website: null,
+};
+
 describe("profileMetadata", () => {
   test("prefers display name and clips a long about", () => {
     const about = "x".repeat(300);
     expect(profileMetadata(JSON.stringify({ name: "ada", display_name: " Ada Lovelace ", about }))).toEqual({
+      ...blankMeta,
       name: "Ada Lovelace",
       about: "x".repeat(280),
     });
-    expect(profileMetadata("not json")).toEqual({ name: null, about: null });
-    expect(profileMetadata(JSON.stringify({ name: "  ", about: "" }))).toEqual({ name: null, about: null });
+    expect(profileMetadata("not json")).toEqual(blankMeta);
+    expect(profileMetadata(JSON.stringify({ name: "  ", about: "" }))).toEqual(blankMeta);
+  });
+
+  test("keeps http picture, banner, nip05, and website, and drops anything else", () => {
+    expect(
+      profileMetadata(
+        JSON.stringify({
+          display_name: "Ada",
+          picture: "https://images.example/a.png",
+          banner: "http://images.example/b.png",
+          nip05: "_@exosquare.com",
+          website: "https://example.com/ada",
+        }),
+      ),
+    ).toEqual({
+      ...blankMeta,
+      name: "Ada",
+      picture: "https://images.example/a.png",
+      banner: "http://images.example/b.png",
+      nip05: "_@exosquare.com",
+      website: "https://example.com/ada",
+    });
+    expect(profileMetadata(JSON.stringify({ picture: "javascript:alert(1)", website: "https://user:pass@example.com/a", nip05: "not an address" }))).toEqual(blankMeta);
+    expect(profileMetadata(JSON.stringify({ about: `hello ${secret}`, name: secret, picture: `https://example.com/${secret}` }))).toEqual(blankMeta);
   });
 });
 
@@ -113,7 +146,7 @@ describe("lookupProfile", () => {
     });
     expect(report.relayQueries).toBe(0);
     expect(report.cadence.posts).toBe(0);
-    expect(report.metadata).toEqual({ name: null, about: null });
+    expect(report.metadata).toEqual(blankMeta);
     expect(report.pillars).toEqual([]);
   });
 });

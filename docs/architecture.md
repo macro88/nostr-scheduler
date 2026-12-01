@@ -70,6 +70,8 @@ The Research screen shows one record as read-only source text beside an editor. 
 
 The Performance screen reads the operator's own public notes from configured relays. Engagement is the same public reply, repost, reaction, and zap tally used for outliers. Notes are ranked by multiplier against the operator's other notes in the window. The top and bottom 20% get Do more and Do less labels. The view never approves, signs, or queues.
 
+The Dashboard screen is a read-only operator desk for the loaded profile. `GET /api/dashboard` returns one `DashboardReport`: a kind 0 profile card (picture, banner, nip05, website), OHLC candles for followers, following, notes, replies, engagement, and zaps over `1d` / `1w` / `1m`, plus queue pulse, hour heat, and a performance strip. Level metrics persist in `metric_snapshots` inside `data/research.sqlite`. Followers stay null when a cheap count is unavailable. The page never approves, signs, or publishes.
+
 The Lookup screen reads one pasted npub from those same relays. It shows the public kind 0 name and about, how often that author posts, the mix of notes, replies, quotes, and reposts, and up to five words that appear in at least two notes. `GET /api/profile-lookup` does not write a work item or a research record. It does not follow, message, or draft a post.
 
 ## MCP
