@@ -2,11 +2,27 @@ import { InputError, npub, unixSeconds, type HexPubkey, type Npub, type RelayUrl
 import { npubFromPubkey, pubkeyFromNpub } from "../domain/bech32.ts";
 import type { RawEvent } from "../domain/event.ts";
 import { containsPrivateKey } from "../domain/private-key.ts";
+import { relayListFromTags, usableLookupRelays } from "../domain/relays.ts";
 import { loadAuthorEvents, type RelayQueries } from "./public-notes.ts";
 
 export const PROFILE_LOOKUP_LIMIT = 100;
+export const LOOKUP_LIMIT_MIN = 1;
+export const LOOKUP_LIMIT_MAX = 500;
+export const LOOKUP_PAGE_SIZE = 100;
+export const LOOKUP_RANGES = ["1d", "7d", "14d", "30d", "60d", "90d"] as const;
+export type LookupRange = (typeof LOOKUP_RANGES)[number];
 export const PILLAR_LIMIT = 5;
 export const PILLAR_MIN_NOTES = 2;
+
+const DAY_SECONDS = 86_400;
+const RANGE_SECONDS: Record<LookupRange, number> = {
+  "1d": DAY_SECONDS,
+  "7d": 7 * DAY_SECONDS,
+  "14d": 14 * DAY_SECONDS,
+  "30d": 30 * DAY_SECONDS,
+  "60d": 60 * DAY_SECONDS,
+  "90d": 90 * DAY_SECONDS,
+};
 
 const WEEK_SECONDS = 604_800;
 const NAME_LIMIT = 80;
@@ -293,6 +309,25 @@ export function profilePatterns(posts: readonly LookupPost[]): ProfilePatterns {
   };
 }
 
+export function parseLookupLimit(value: string | undefined): number {
+  if (value === undefined || value === "") return PROFILE_LOOKUP_LIMIT;
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < LOOKUP_LIMIT_MIN || parsed > LOOKUP_LIMIT_MAX) {
+    throw new InputError("limit", `Use a whole number from ${LOOKUP_LIMIT_MIN} to ${LOOKUP_LIMIT_MAX}.`);
+  }
+  return parsed;
+}
+
+export function parseLookupRange(value: string | undefined): LookupRange {
+  if (value === undefined || value === "") return "90d";
+  if ((LOOKUP_RANGES as readonly string[]).includes(value)) return value as LookupRange;
+  throw new InputError("range", "Use 1d, 7d, 14d, 30d, 60d, or 90d.");
+}
+
+export function lookupWindow(range: LookupRange, now: UnixSeconds): { since: UnixSeconds; until: UnixSeconds } {
+  return { since: unixSeconds(Math.max(0, now - RANGE_SECONDS[range])), until: unixSeconds(now) };
+}
+
 export function lookupSubject(value: string): { npub: Npub; pubkey: HexPubkey } {
   const trimmed = value.trim();
   if (trimmed.length === 0 || containsPrivateKey(trimmed)) throw new InputError("npub", "Paste a public npub.");
@@ -330,19 +365,42 @@ function emptyLookup(args: { npub: Npub; pubkey: HexPubkey; now: UnixSeconds }):
   };
 }
 
+async function discoverSubjectRelays(
+  pubkey: HexPubkey,
+  bootstrap: readonly RelayUrl[],
+  queries: RelayQueries,
+): Promise<RelayUrl[]> {
+  const lists = await loadAuthorEvents(pubkey, bootstrap, queries, [10002], 1);
+  const event = lists[0];
+  if (!event) return [];
+  const parsed = relayListFromTags(event.tags);
+  const urls = parsed.write.length > 0 ? parsed.write : parsed.read;
+  return usableLookupRelays(urls);
+}
+
 export async function lookupProfile(args: {
   npub: Npub;
   pubkey: HexPubkey;
   relays: readonly RelayUrl[];
   now: UnixSeconds;
+  limit?: number;
+  since?: UnixSeconds;
+  until?: UnixSeconds;
 }): Promise<ProfileLookup> {
   if (args.relays.length === 0) return emptyLookup(args);
   const queries: RelayQueries = { count: 0 };
+  const limit = args.limit ?? PROFILE_LOOKUP_LIMIT;
   let card: RawEvent[];
   let events: RawEvent[];
   try {
-    card = await loadAuthorEvents(args.pubkey, args.relays, queries, [0], KIND0_LIMIT);
-    events = await loadAuthorEvents(args.pubkey, args.relays, queries, [1, 6], PROFILE_LOOKUP_LIMIT);
+    const discovered = await discoverSubjectRelays(args.pubkey, args.relays, queries);
+    const relays = discovered.length > 0 ? discovered : args.relays;
+    card = await loadAuthorEvents(args.pubkey, relays, queries, [0], KIND0_LIMIT);
+    events = await loadAuthorEvents(args.pubkey, relays, queries, [1, 6], limit, {
+      since: args.since,
+      until: args.until,
+      pageSize: LOOKUP_PAGE_SIZE,
+    });
   } catch (error) {
     if (error instanceof InputError) throw error;
     throw new InputError("relays", "The relays did not answer.");
