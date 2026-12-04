@@ -34,6 +34,8 @@ There is no built-in public relay. The demo uses only the local test relay. Test
 
 Suggesters run outside this process and call the local MCP tools. The app does not embed a model and does not start a suggester of its own.
 
+The team contract is fixed in the app. `get_team` and `GET /api/team` return the same document. `report_status` writes a line to `data/team.sqlite` and does not approve, sign, or publish. The roles are director, scout, writer, and editor. Only the editor calls `suggest_post`.
+
 ## Related publisher rules
 
 - An item is `sent` when at least one target relay accepts it. Other relays are retried with exponential backoff (1, 2, 4, 8, then 16 seconds) until the catch-up window ends.
