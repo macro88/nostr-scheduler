@@ -16,13 +16,14 @@ import { Performance } from "./screens/Performance";
 import { FirstRun } from "./screens/FirstRun";
 import { ProfileSettings } from "./screens/ProfileSettings";
 import { Sign } from "./screens/Sign";
+import { Team } from "./screens/Team";
 import { useTheme } from "./theme/mode";
 import { Toaster } from "./toasts";
 
-const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup", "dashboard"] as const;
+const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup", "dashboard", "team"] as const;
 type View = (typeof views)[number];
 const primaryViews = ["inbox", "compose", "board", "sign"] as const satisfies readonly View[];
-const moreViews = ["dashboard", "calendar", "log", "outliers", "research", "performance", "lookup"] as const satisfies readonly View[];
+const moreViews = ["dashboard", "calendar", "log", "outliers", "research", "performance", "lookup", "team"] as const satisfies readonly View[];
 
 export function App() {
   const queryClient = useQueryClient();
@@ -52,6 +53,7 @@ export function App() {
     performance: "Performance",
     lookup: "Lookup",
     dashboard: "Dashboard",
+    team: "Team",
   };
   const sectionLabel = (name: View) => {
     const index = views.indexOf(name);
@@ -346,6 +348,7 @@ export function App() {
         {selected && !manage && !repair && view === "dashboard" ? <Dashboard profileId={selected.id} onOpen={setView} /> : null}
         {selected && !manage && !repair && view === "lookup" ? <Lookup profileId={selected.id} /> : null}
         {selected && !manage && !repair && view === "sign" ? <Sign profile={selected} /> : null}
+        {selected && !manage && !repair && view === "team" ? <Team profile={selected} /> : null}
       </main>
     </>
   );

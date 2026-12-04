@@ -20,6 +20,7 @@ import { wipeSession } from "../signers/nip46-session.ts";
 import { signedEventsOf } from "../domain/types.ts";
 import { openNip07 } from "../signers/nip07.ts";
 import { createNip55Signer } from "../signers/nip55.ts";
+import { TeamStore } from "../team/store.ts";
 import { publishToRelay } from "../test-relay/client.ts";
 import { WorkStore } from "../work/store.ts";
 
@@ -133,7 +134,9 @@ async function main(): Promise<void> {
       return;
     }
     if (command === "mcp") {
-      serveMcp({ profiles, store, now });
+      const team = new TeamStore(dataDir);
+      process.once("exit", () => team.close());
+      serveMcp({ profiles, store, now, team });
       return;
     }
     if (command === "research" && first === "scan") {

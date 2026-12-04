@@ -317,7 +317,9 @@ export type McpToolName =
   | "get_criteria"
   | "get_thread_context"
   | "suggest_post"
-  | "list_queue";
+  | "list_queue"
+  | "get_team"
+  | "report_status";
 
 export const MCP_TOOL_NAMES = [
   "list_profiles",
@@ -325,6 +327,8 @@ export const MCP_TOOL_NAMES = [
   "get_thread_context",
   "suggest_post",
   "list_queue",
+  "get_team",
+  "report_status",
 ] as const satisfies readonly McpToolName[];
 
 export function signedEventsOf(item: WorkItem): readonly SignedEvent[] | null {

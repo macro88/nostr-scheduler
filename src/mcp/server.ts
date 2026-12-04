@@ -6,8 +6,10 @@ import { feedbackPath } from "../criteria/feedback.ts";
 import { profileId, suggesterId, unixSeconds } from "../domain/brand.ts";
 import { parseDraft } from "../domain/draft.ts";
 import { parseSignedEvent } from "../domain/event.ts";
+import { TEAM_LINE_MAX, TEAM_ROLES, TEAM_STATES, type TeamRole } from "../domain/team.ts";
 import { MCP_TOOL_NAMES, type McpToolName, type Profile, type ReplyTarget } from "../domain/types.ts";
 import { publicSigner } from "../profiles/load.ts";
+import type { TeamStore } from "../team/store.ts";
 import { fetchFromRelay } from "../test-relay/client.ts";
 import { WorkStore } from "../work/store.ts";
 
@@ -15,7 +17,10 @@ export type McpContext = {
   readonly profiles: readonly Profile[];
   readonly store: WorkStore;
   readonly now: () => ReturnType<typeof unixSeconds>;
+  readonly team?: TeamStore;
 };
+
+const teamRoles: readonly TeamRole<McpToolName>[] = TEAM_ROLES;
 
 type ToolSpec = {
   name: McpToolName;
@@ -72,6 +77,31 @@ const TOOLS: readonly ToolSpec[] = [
     description: "Read queue status and fire times.",
     inputSchema: { type: "object", properties: { profileId: { type: "string" } } },
   },
+  {
+    name: "get_team",
+    description: "Read the team contract for one profile: roles, tools, rules, and each role's status log.",
+    inputSchema: {
+      type: "object",
+      properties: { profileId: { type: "string" } },
+      required: ["profileId"],
+    },
+  },
+  {
+    name: "report_status",
+    description: "Record one status line for a role. The line shows on that role's card for the operator.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        profileId: { type: "string" },
+        suggesterId: { type: "string" },
+        role: { type: "string", enum: teamRoles.map((role) => role.id) },
+        state: { type: "string", enum: TEAM_STATES.map((state) => state.id) },
+        line: { type: "string", maxLength: TEAM_LINE_MAX },
+        agent: { type: "string" },
+      },
+      required: ["profileId", "suggesterId", "role", "state", "line"],
+    },
+  },
 ];
 
 export function mcpToolNames(): readonly string[] {
@@ -82,6 +112,11 @@ function profileById(ctx: McpContext, id: string): Profile {
   const found = ctx.profiles.find((profile) => profile.id === id);
   if (!found) throw new Error(`no profile ${id}`);
   return found;
+}
+
+function teamOf(ctx: McpContext): TeamStore {
+  if (!ctx.team) throw new Error("this server has no team store");
+  return ctx.team;
 }
 
 function fireTimesOf(item: ReturnType<WorkStore["list"]>[number]): number[] {
@@ -170,6 +205,8 @@ export async function callTool(ctx: McpContext, name: string, args: Record<strin
       fireAt: fireTimesOf(item),
     }));
   }
+  if (name === "get_team") return teamOf(ctx).view(profileById(ctx, String(args.profileId ?? "")), ctx.now());
+  if (name === "report_status") return teamOf(ctx).report(profileById(ctx, String(args.profileId ?? "")), args, ctx.now());
   throw new Error(`unknown tool ${name}`);
 }
 
