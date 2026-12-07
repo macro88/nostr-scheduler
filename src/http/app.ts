@@ -27,6 +27,7 @@ import { loadDashboard, parseTimeframe, type QueueFact } from "../research/dashb
 import { scanPerformance } from "../research/performance.ts";
 import { lookupProfile, lookupSubject } from "../research/profile-lookup.ts";
 import { ResearchStore } from "../research/store.ts";
+import { TeamStore } from "../team/store.ts";
 import { publishToRelay } from "../test-relay/client.ts";
 import type { Profile, UnixSeconds, WorkItem } from "../domain/types.ts";
 import { WorkStore } from "../work/store.ts";
@@ -105,6 +106,7 @@ export function createApp(options: AppOptions) {
   const profilesPath = join(options.dataDir, "profiles.yaml");
   const store = new WorkStore(join(options.dataDir, "app.sqlite"));
   const research = new ResearchStore(join(options.dataDir, "research.sqlite"));
+  const team = new TeamStore(options.dataDir);
   const now = () => options.now?.() ?? systemNow();
   const guard = createGuard();
   const listeners = new Set<Listener>();
@@ -139,12 +141,20 @@ export function createApp(options: AppOptions) {
         listeners.delete(listener);
       });
       await stream.writeSSE({ data: "ready" });
+      let wakes = 0;
       while (!stream.aborted) {
-        await stream.sleep(15000);
-        await stream.writeSSE({ event: "ping", data: "1" });
+        await stream.sleep(1000);
+        if (team.changedElsewhere()) notify();
+        wakes += 1;
+        if (wakes % 15 === 0) await stream.writeSSE({ event: "ping", data: "1" });
       }
     }),
   );
+  app.get("/api/team", (c) => {
+    const profileId = c.req.query("profileId");
+    if (!profileId) throw new InputError("profileId", "Choose a profile.");
+    return c.json(team.view(profile(profileId), now()));
+  });
   const queuedOrSigned = (item: Profile) =>
     store.list(item.id).filter((row) => row.status === "queued" || row.status === "signed").length;
   app.get("/api/profiles", (c) => c.json(profiles().map((item) => profileJson(item, options.dataDir, queuedOrSigned(item)))));
@@ -516,6 +526,7 @@ export function createApp(options: AppOptions) {
     store,
     research,
     close: () => {
+      team.close();
       research.close();
       store.close();
     },

@@ -213,6 +213,7 @@ main > section[data-testid="log"],
 main > section[data-testid="performance"],
 main > section[data-testid="lookup"],
 main > section[data-testid="dashboard"],
+main > section[data-testid="team"],
 .remix-layout,
 .profile-setup,
 .profile-settings {
@@ -2822,3 +2823,56 @@ html[data-fit="stack"] .dashboard-strip,
 html[data-fit="stack"] .dashboard-metrics { grid-template-columns: minmax(0, 1fr); }
 html[data-fit="stack"] .dashboard-counts { text-align: start; }
 html[data-fit="stack"] .dashboard-queue { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+main > section[data-testid="team"] { overflow: auto; }
+.team-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  margin-block-end: var(--space-16);
+}
+.team-invite p { flex: 1 1 280px; margin: 0; overflow-wrap: anywhere; }
+.team-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: var(--space-16);
+  margin-block-end: var(--space-24);
+}
+.team-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-12);
+  min-inline-size: 0;
+  padding: 16px;
+  border: 1px solid var(--color-border);
+  border-radius: 16px;
+  background: var(--color-surface);
+}
+.team-card header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-8);
+}
+.team-card h2 { margin: 0 auto 0 0; }
+.team-card > div { display: flex; flex-direction: column; gap: var(--space-8); }
+.team-card p { margin: 0; overflow-wrap: anywhere; }
+.team-log {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-8);
+  margin: 0;
+  padding: var(--space-8) 0 0;
+  border-block-start: 1px solid var(--color-border);
+  list-style: none;
+}
+.team-log li { display: flex; flex-direction: column; overflow-wrap: anywhere; }
+.team-card summary { cursor: pointer; color: var(--color-muted); }
+.team-jobs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin: var(--space-8) 0 0;
+  padding-inline-start: 1.25em;
+}

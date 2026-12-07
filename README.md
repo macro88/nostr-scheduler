@@ -122,7 +122,7 @@ To bump the design system, replace each tarball URL in both files, check the new
 
 The inbox lists suggestions for the selected profile. Approve, edit, or reject them there. The board lists saved drafts and approved notes for that profile. A draft whose text is under 40 characters sits in Rough ideas. Any other draft sits in Writing. Moving a writing note to Ready approves it. The board does not sign, discard, or publish. A rejection is written to that profile's feedback file after a short undo. Compose schedules a note, a thread, or a reply, then clears the editor. The queue shows the week or the day, with the current time marked. An unsigned time can move. A signed time is frozen, and removing a signed or queued item asks you to confirm over the rest of the page.
 
-Times use British English and a 24-hour clock, for example Wed 11 Nov, 14:30. The schedule control is that same form, not the browser's time field. Keys 1 to 9 switch sections: Inbox, Compose, Board, Queue, Log, Sign, Outliers, Research, and Performance. Lookup is the last section and has no single-key shortcut. Paste a public npub there to see that author's public posting patterns. Lookup does not save a draft. Outliers lists public notes whose engagement is at least twice the mean of that author's other recent notes. Choosing a row shows the author, the multiplier, and the note. Approval stays on Inbox. Research keeps the source read-only. Save to drafts stores a manual draft. Schedule and sign stay on Compose and Sign. In the inbox, J and K to move, A to approve, E to edit, R to reject. Control or Command and Enter schedules from the editor. Escape closes a panel. Single-key shortcuts can be turned off, and the choice is kept in this browser.
+Times use British English and a 24-hour clock, for example Wed 11 Nov, 14:30. The schedule control is that same form, not the browser's time field. Keys 1 to 9 switch sections: Inbox, Compose, Board, Queue, Log, Sign, Outliers, Research, and Performance. Lookup and Team have no single-key shortcut. Team is the last item under More. Paste a public npub on Lookup to see that author's public posting patterns. Lookup does not save a draft. Outliers lists public notes whose engagement is at least twice the mean of that author's other recent notes. Choosing a row shows the author, the multiplier, and the note. Approval stays on Inbox. Research keeps the source read-only. Save to drafts stores a manual draft. Schedule and sign stay on Compose and Sign. In the inbox, J and K to move, A to approve, E to edit, R to reject. Control or Command and Enter schedules from the editor. Escape closes a panel. Single-key shortcuts can be turned off, and the choice is kept in this browser.
 
 If a change fails, the page says what to do next. The technical detail stays behind a disclosure. Signing says how far through a batch you are only when more than one note is being signed.
 
@@ -194,7 +194,7 @@ These are the v1 defaults. They are also listed in `DEFAULTS.md`.
 - Sign-ahead horizon: 7 days (`NOSTR_SCHEDULER_SIGN_AHEAD_SECONDS`). Signing refuses a `created_at` further ahead than that, and refuses a `created_at` in the past.
 - Relays: each profile has a configured list. Reading that profile's NIP-65 list and merging write relays is optional and off by default. If that fetch fails, the configured list is used alone.
 - Suggesters talk to the app over the local MCP server. The app does not embed a model and does not start a suggester of its own.
-- MCP tools: `list_profiles`, `get_criteria`, `get_thread_context`, `suggest_post`, `list_queue`. There is no signing tool and no publishing tool.
+- MCP tools: `list_profiles`, `get_criteria`, `get_thread_context`, `suggest_post`, `list_queue`, `get_team`, `report_status`. There is no signing tool and no publishing tool.
 - HTTP listeners bind `127.0.0.1` only.
 - A signed event is frozen. To change the text or the time, discard it and sign again.
 - The publisher never sends an event before its `created_at`.
@@ -209,6 +209,8 @@ If a note's text contains `nsec1` anywhere, in any case, the composer will not q
 ## MCP
 
 Start `node src/cli/main.ts mcp` and point a local MCP client at that process over standard input. A suggester can list profiles, read criteria and the decision log, read thread context, submit a suggestion, and inspect the queue. It cannot sign or publish.
+
+`get_team` returns the team contract for one profile. The same document is `GET /api/team?profileId=`. It names four roles, the tools each role may call, and the jobs that stay with you. `report_status` appends one line to that role's card. A repeated line updates the time and does not add a second row. Neither tool approves, signs, or publishes. The Team screen shows the cards. A role that stays on Working with no new line for 15 minutes is marked quiet.
 
 `suggest_post` stores a suggestion. The suggester id has to match the one on the profile. A rationale can include a tag, such as `#morning`. The inbox puts those suggestions in the morning pack. A suggestion with no tag stays in the inbox and groups by the day it was created. A brief is a research record. The inbox can show it, and it cannot be approved until it is remixed into a suggestion or a draft.
 

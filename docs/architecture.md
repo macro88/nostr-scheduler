@@ -18,6 +18,7 @@ src/criteria/      criteria files and the feedback log
 src/profiles/      profile files
 src/work/          SQLite inbox, queue, and publish log
 src/research/      outliers, briefs, and source posts
+src/team/          role contract and status log
 src/signers/       NIP-07, NIP-46, and the NIP-55 refusal
 src/publisher/     fire at created_at, retries, sent and failed
 src/mcp/           loopback tool server
@@ -76,7 +77,9 @@ The Lookup screen reads one pasted npub from those same relays. It shows the pub
 
 ## MCP
 
-The server exposes exactly `list_profiles`, `get_criteria`, `get_thread_context`, `suggest_post`, and `list_queue`. A test fails if that list changes or if a tool name contains `sign` or `publish`. `suggest_post` writes a suggestion. It does not approve, sign, or enqueue. `list_queue` is read-only.
+The server exposes exactly `list_profiles`, `get_criteria`, `get_thread_context`, `suggest_post`, `list_queue`, `get_team`, and `report_status`. A test fails if that list changes or if a tool name contains `sign` or `publish`. `suggest_post` writes a suggestion. It does not approve, sign, or enqueue. `list_queue` is read-only.
+
+`get_team` and `GET /api/team` return one document from `src/domain/team.ts`. The roles are director, scout, writer, and editor. Only the editor lists `suggest_post`. The scout is the only role with a command, and that command is `research scan`. `report_status` appends one row to `data/team.sqlite`. The card status is the newest row. A repeated report with the same state, line, and agent updates the time and inserts nothing. The HTTP process notices a write from the MCP process by reading `PRAGMA data_version` once a second while a page is open, then calls the existing event stream. No team route writes, and no team tool approves, signs, or publishes.
 
 ## Data on disk
 
@@ -87,6 +90,7 @@ data/criteria/<id>.feedback.yaml
 data/watch/<id>.txt
 data/app.sqlite
 data/research.sqlite
+data/team.sqlite
 data/nip46/client.json    # only when file storage was explicitly opted in
 ```
 

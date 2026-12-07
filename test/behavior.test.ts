@@ -441,7 +441,7 @@ describe("publisher", () => {
 });
 
 describe("mcp", () => {
-  test("exposes only the five tools and can suggest without publishing", async () => {
+  test("exposes only the seven tools and can suggest without publishing", async () => {
     expect(mcpToolNames()).toEqual([...MCP_TOOL_NAMES]);
     expect(mcpToolNames().some((name) => name.includes("sign") || name.includes("publish"))).toBe(false);
     const dir = tempDir();
