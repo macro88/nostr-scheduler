@@ -112,6 +112,12 @@ test("shows the loaded profile, a timeframe, and the queue without signing", asy
   });
   try {
     await page.goto("http://127.0.0.1:4178/");
+    await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
+    await expect(page.getByTestId("nav-dashboard")).toHaveAttribute("aria-current", "page");
+    const primary = await page.locator(".nav-primary button").evaluateAll((nodes) =>
+      nodes.map((node) => node.getAttribute("data-testid")),
+    );
+    expect(primary[0]).toBe("nav-dashboard");
     await page.evaluate(async () => {
       const opened = await fetch("/api/session");
       const body = (await opened.json()) as { token: string };
@@ -125,11 +131,11 @@ test("shows the loaded profile, a timeframe, and the queue without signing", asy
       });
       if (!saved.ok) throw new Error(await saved.text());
     });
+    await page.reload();
     const posts: string[] = [];
     page.on("request", (request) => {
       if (request.method() === "POST") posts.push(request.url());
     });
-    await goToSection(page, "dashboard");
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
     await expect(page.getByTestId("dashboard-name")).toHaveText("Ada Lovelace");
     await expect(page.getByTestId("dashboard-nip05")).toHaveText("ada@exosquare.com");

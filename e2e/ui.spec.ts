@@ -108,6 +108,7 @@ test("reviews, composes, signs, and publishes on the local relay", async ({ page
     draft: { type: "note", content: "Beta note", proposedFireAt: fireAt },
   });
   await page.reload();
+  await goToSection(page, "inbox");
   await expect(page.getByTestId("suggestion").filter({ hasText: "Alpha note" })).toBeVisible();
   if (process.env.SAVE_UI_SHOTS === "1") await page.screenshot({ path: "/opt/cursor/artifacts/ui-screenshots/inbox.png", fullPage: true });
   await page.getByTestId("edit").click();
