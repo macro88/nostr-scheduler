@@ -167,7 +167,9 @@ export class LocalRelay {
     const current = this.subs.get(socket) ?? [];
     current.push({ id, filters: parsed });
     this.subs.set(socket, current);
-    const found = [...this.events.values()].filter((event) => parsed.some((filter) => matches(event, filter)));
+    const found = [...this.events.values()]
+      .filter((event) => parsed.some((filter) => matches(event, filter)))
+      .sort((left, right) => right.created_at - left.created_at || (left.id < right.id ? -1 : 1));
     const limit = parsed.reduce<number | undefined>((acc, filter) => filter.limit ?? acc, undefined);
     const slice = limit === undefined ? found : found.slice(0, limit);
     for (const event of slice) socket.send(JSON.stringify(["EVENT", id, event]));

@@ -10,7 +10,7 @@ import { decideCatchUp } from "../src/domain/catchup.ts";
 import { DEFAULT_CATCH_UP_SECONDS, DEFAULT_READ_NIP65, DEFAULT_SIGN_AHEAD_SECONDS } from "../src/domain/defaults.ts";
 import { noteUnsigned, parseSignedEvent } from "../src/domain/event.ts";
 import { assertWithinSignHorizon } from "../src/domain/horizon.ts";
-import { mergeWriteRelays, relayListFromTags } from "../src/domain/relays.ts";
+import { mergeWriteRelays, relayListFromTags, usableLookupRelays } from "../src/domain/relays.ts";
 import { applyCommand } from "../src/domain/transitions.ts";
 import { relayUrl } from "../src/domain/brand.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
@@ -107,6 +107,14 @@ describe("defaults", () => {
     ]);
     expect(mergeWriteRelays(configured, list, false)).toEqual(configured);
     expect(mergeWriteRelays(configured, list, true)).toEqual([configured[0], relayUrl("ws://127.0.0.1:2")]);
+  });
+
+  test("lookup relays follow assertRelayAllowed and ignore publish flags", () => {
+    const loopback = relayUrl("ws://127.0.0.1:7777");
+    const publicRelay = relayUrl("wss://relay.damus.io");
+    expect(usableLookupRelays([publicRelay, loopback, publicRelay], { NOSTR_SCHEDULER_MODE: "test" })).toEqual([loopback]);
+    expect(usableLookupRelays([publicRelay, loopback], { NOSTR_SCHEDULER_MODE: "demo" })).toEqual([loopback]);
+    expect(usableLookupRelays([publicRelay, loopback], { NOSTR_SCHEDULER_MODE: "production" })).toEqual([publicRelay, loopback]);
   });
 });
 

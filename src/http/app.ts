@@ -25,7 +25,7 @@ import { publishDue } from "../publisher/publish.ts";
 import { hourHintText } from "../research/hints.ts";
 import { loadDashboard, parseTimeframe, type QueueFact } from "../research/dashboard.ts";
 import { scanPerformance } from "../research/performance.ts";
-import { lookupProfile, lookupSubject } from "../research/profile-lookup.ts";
+import { lookupProfile, lookupSubject, lookupWindow, parseLookupLimit, parseLookupRange } from "../research/profile-lookup.ts";
 import { ResearchStore } from "../research/store.ts";
 import { TeamStore } from "../team/store.ts";
 import { publishToRelay } from "../test-relay/client.ts";
@@ -208,11 +208,16 @@ export function createApp(options: AppOptions) {
     if (!profileId) throw new InputError("profileId", "Choose a profile.");
     const owner = profile(profileId);
     const subject = lookupSubject(rawNpub ?? "");
+    const lookedUpAt = now();
+    const window = lookupWindow(parseLookupRange(c.req.query("range")), lookedUpAt);
     const report = await lookupProfile({
       npub: subject.npub,
       pubkey: subject.pubkey,
       relays: owner.relays.configured,
-      now: now(),
+      now: lookedUpAt,
+      limit: parseLookupLimit(c.req.query("limit")),
+      since: window.since,
+      until: window.until,
     });
     return c.json(report);
   });

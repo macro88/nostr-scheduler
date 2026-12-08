@@ -5,6 +5,9 @@ import {
   classifyPost,
   lookupProfile,
   lookupSubject,
+  lookupWindow,
+  parseLookupLimit,
+  parseLookupRange,
   profileMetadata,
   profilePatterns,
   type LookupPost,
@@ -148,6 +151,35 @@ describe("lookupProfile", () => {
     expect(report.cadence.posts).toBe(0);
     expect(report.metadata).toEqual(blankMeta);
     expect(report.pillars).toEqual([]);
+  });
+});
+
+describe("lookup query settings", () => {
+  test("parses a record count between 1 and 500", () => {
+    expect(parseLookupLimit(undefined)).toBe(100);
+    expect(parseLookupLimit("")).toBe(100);
+    expect(parseLookupLimit("1")).toBe(1);
+    expect(parseLookupLimit("250")).toBe(250);
+    expect(parseLookupLimit("500")).toBe(500);
+    expect(() => parseLookupLimit("0")).toThrow(InputError);
+    expect(() => parseLookupLimit("501")).toThrow(InputError);
+    expect(() => parseLookupLimit("1.5")).toThrow(InputError);
+    expect(() => parseLookupLimit("all")).toThrow(InputError);
+  });
+
+  test("parses date presets and maps them to since and until", () => {
+    const now = unixSeconds(1_700_000_000);
+    expect(parseLookupRange(undefined)).toBe("90d");
+    expect(parseLookupRange("1d")).toBe("1d");
+    expect(parseLookupRange("7d")).toBe("7d");
+    expect(parseLookupRange("14d")).toBe("14d");
+    expect(parseLookupRange("30d")).toBe("30d");
+    expect(parseLookupRange("60d")).toBe("60d");
+    expect(parseLookupRange("90d")).toBe("90d");
+    expect(() => parseLookupRange("1w")).toThrow(InputError);
+    expect(lookupWindow("1d", now)).toEqual({ since: unixSeconds(now - 86_400), until: now });
+    expect(lookupWindow("7d", now)).toEqual({ since: unixSeconds(now - 7 * 86_400), until: now });
+    expect(lookupWindow("90d", now)).toEqual({ since: unixSeconds(now - 90 * 86_400), until: now });
   });
 });
 

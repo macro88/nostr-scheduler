@@ -2417,6 +2417,14 @@ html[data-fit="stack"] .remix-work { grid-template-columns: minmax(0, 1fr); }
   margin-bottom: var(--space-24);
 }
 .lookup-form button[type="submit"] { align-self: flex-start; min-height: 44px; }
+.lookup-settings {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--space-16);
+}
+@media (max-width: 480px) {
+  .lookup-settings { grid-template-columns: minmax(0, 1fr); }
+}
 .lookup-patterns {
   display: flex;
   flex-direction: column;

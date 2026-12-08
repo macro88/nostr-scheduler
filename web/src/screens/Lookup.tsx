@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { type FormEvent, useState } from "react";
-import { Button, EmptyState, Input } from "@macro88/ui";
+import { Button, EmptyState, Input, Select } from "@macro88/ui";
 import { containsPrivateKey } from "../../../src/domain/private-key.js";
 import { api } from "../api";
 import { isNpub, shortNpub } from "../npub";
@@ -9,6 +9,37 @@ import { InlineError, LoadingBlock } from "../states";
 
 const secretWarning =
   "That's a private key (nsec). This app never needs it. Paste your npub, and keep your nsec in your signer.";
+
+const LIMIT_MIN = 1;
+const LIMIT_MAX = 500;
+const DEFAULT_LIMIT = 100;
+const RANGES = [
+  { value: "1d", label: "Last 24 hours" },
+  { value: "7d", label: "Last 7 days" },
+  { value: "14d", label: "Last 14 days" },
+  { value: "30d", label: "Last 30 days" },
+  { value: "60d", label: "Last 60 days" },
+  { value: "90d", label: "Last 90 days" },
+] as const;
+
+type LookupRange = (typeof RANGES)[number]["value"];
+const DEFAULT_RANGE: LookupRange = "90d";
+
+function parseCount(value: string): number | null {
+  const parsed = Number(value);
+  if (!Number.isInteger(parsed) || parsed < LIMIT_MIN || parsed > LIMIT_MAX) return null;
+  return parsed;
+}
+
+function isRange(value: string): value is LookupRange {
+  return RANGES.some((item) => item.value === value);
+}
+
+type LookupRequest = {
+  npub: string;
+  limit: number;
+  range: LookupRange;
+};
 
 type Mix = {
   note: number;
@@ -114,8 +145,8 @@ function formatGap(seconds: number): string {
   return countWord(Math.max(1, Math.round(seconds / 86400)), "day", "days");
 }
 
-function cadenceText(cadence: Cadence): string {
-  if (cadence.posts === 0) return "No public posts in the latest 100.";
+function cadenceText(cadence: Cadence, limit: number): string {
+  if (cadence.posts === 0) return `No public posts in the latest ${limit}.`;
   const posts = countWord(cadence.posts, "public post", "public posts");
   if (cadence.postsPerWeek === null || cadence.medianGapSeconds === null) {
     if (cadence.posts === 1) return "1 public post. One post is not a weekly rate.";
@@ -137,22 +168,31 @@ function mixLine(mix: Mix): string {
 export function Lookup({ profileId }: { profileId: string }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState("");
+  const [limitDraft, setLimitDraft] = useState(String(DEFAULT_LIMIT));
+  const [rangeDraft, setRangeDraft] = useState<LookupRange>(DEFAULT_RANGE);
   const [fieldError, setFieldError] = useState("");
-  const [submitted, setSubmitted] = useState("");
+  const [limitError, setLimitError] = useState("");
+  const [submitted, setSubmitted] = useState<LookupRequest | null>(null);
   const lookup = useQuery({
     queryKey: ["profile-lookup", profileId, submitted],
-    enabled: submitted.length > 0,
-    queryFn: async () =>
-      parseReport(
-        await api<unknown>(`/api/profile-lookup?profileId=${encodeURIComponent(profileId)}&npub=${encodeURIComponent(submitted)}`),
-      ),
+    enabled: submitted !== null,
+    queryFn: async () => {
+      if (!submitted) throw new Error("The profile lookup was unreadable.");
+      const params = new URLSearchParams({
+        profileId,
+        npub: submitted.npub,
+        limit: String(submitted.limit),
+        range: submitted.range,
+      });
+      return parseReport(await api<unknown>(`/api/profile-lookup?${params}`));
+    },
   });
   const report = lookup.data;
   const surface = usePendingSurface(lookup.isFetching && !report);
 
   function fail(message: string) {
     setFieldError(message);
-    setSubmitted("");
+    setSubmitted(null);
     document.getElementById("lookup-npub")?.focus();
   }
 
@@ -167,12 +207,25 @@ export function Lookup({ profileId }: { profileId: string }) {
       fail(/^[0-9a-fA-F]{64}$/.test(normalized) ? "That looks like a hex key. Paste the npub instead." : "That isn't an npub. It starts with npub1.");
       return;
     }
-    setFieldError("");
-    if (normalized === submitted) {
-      void queryClient.invalidateQueries({ queryKey: ["profile-lookup", profileId, normalized] });
+    const limit = parseCount(limitDraft);
+    if (limit === null) {
+      setLimitError(`Use a whole number from ${LIMIT_MIN} to ${LIMIT_MAX}.`);
+      document.getElementById("lookup-limit")?.focus();
       return;
     }
-    setSubmitted(normalized);
+    setFieldError("");
+    setLimitError("");
+    const next: LookupRequest = { npub: normalized, limit, range: rangeDraft };
+    if (
+      submitted &&
+      submitted.npub === next.npub &&
+      submitted.limit === next.limit &&
+      submitted.range === next.range
+    ) {
+      void queryClient.invalidateQueries({ queryKey: ["profile-lookup", profileId, submitted] });
+      return;
+    }
+    setSubmitted(next);
   }
 
   const shown = Boolean(report && !lookup.isError);
@@ -208,6 +261,38 @@ export function Lookup({ profileId }: { profileId: string }) {
               if (fieldError) setFieldError("");
             }}
           />
+          <div className="lookup-settings">
+            <Input
+              id="lookup-limit"
+              name="limit"
+              type="number"
+              inputMode="numeric"
+              min={LIMIT_MIN}
+              max={LIMIT_MAX}
+              step={1}
+              label="Records"
+              hint={`How many notes to fetch, ${LIMIT_MIN} to ${LIMIT_MAX}.`}
+              error={limitError || undefined}
+              value={limitDraft}
+              data-testid="lookup-limit"
+              onChange={(event) => {
+                setLimitDraft(event.target.value);
+                if (limitError) setLimitError("");
+              }}
+            />
+            <div data-testid="lookup-range">
+              <Select
+                id="lookup-range"
+                name="range"
+                label="Date range"
+                options={RANGES}
+                value={rangeDraft}
+                onValueChange={(value) => {
+                  if (isRange(value)) setRangeDraft(value);
+                }}
+              />
+            </div>
+          </div>
           <Button type="submit" variant="primary" data-testid="lookup-submit" disabled={lookup.isFetching} pending={lookup.isFetching}>
             Look up
           </Button>
@@ -231,7 +316,7 @@ export function Lookup({ profileId }: { profileId: string }) {
           ) : null}
           <section>
             <h2>Cadence</h2>
-            <p data-testid="lookup-cadence">{cadenceText(report.cadence)}</p>
+            <p data-testid="lookup-cadence">{cadenceText(report.cadence, submitted?.limit ?? DEFAULT_LIMIT)}</p>
           </section>
           <section>
             <h2>Post types</h2>

@@ -8,7 +8,13 @@ import { relayUrl, unixSeconds } from "../src/domain/brand.ts";
 import type { RawEvent } from "../src/domain/event.ts";
 import { createApp } from "../src/http/app.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
-import { classifyPost, PROFILE_LOOKUP_LIMIT, profilePatterns, type ProfileLookup } from "../src/research/profile-lookup.ts";
+import {
+  classifyPost,
+  LOOKUP_PAGE_SIZE,
+  PROFILE_LOOKUP_LIMIT,
+  profilePatterns,
+  type ProfileLookup,
+} from "../src/research/profile-lookup.ts";
 import { loadAuthorEvents } from "../src/research/public-notes.ts";
 import { LocalRelay } from "../src/test-relay/relay.ts";
 
@@ -181,7 +187,7 @@ describe("profile lookup on a local relay", () => {
           { label: "bitcoin", notes: 3 },
           { label: "lightning", notes: 2 },
         ]);
-        expect(report.relayQueries).toBe(2);
+        expect(report.relayQueries).toBe(3);
         expect(JSON.stringify(report)).not.toContain("not on the list");
         expect(JSON.stringify(report)).not.toContain("should not pillar");
         expect(await (await api.get("/api/items?profileId=demo")).json()).toEqual([]);
@@ -198,6 +204,195 @@ describe("profile lookup on a local relay", () => {
         const rejectedBody = JSON.stringify(await rejected.json());
         expect(rejectedBody).not.toContain(secret);
         expect(await (await api.get("/api/items?profileId=demo")).json()).toEqual([]);
+      } finally {
+        close();
+      }
+    } finally {
+      await relay.stop();
+    }
+  });
+
+  test("reads notes from the looked-up npub's NIP-65 write relays", async () => {
+    const ownerRelay = new LocalRelay();
+    const subjectRelay = new LocalRelay();
+    const ownerUrl = await ownerRelay.start();
+    const subjectUrl = await subjectRelay.start();
+    const dir = mkdtempSync(join(tmpdir(), "profile-lookup-nip65-"));
+    const operator = createMockSigner(mode);
+    const author = createMockSigner(mode);
+    writeProfile(dir, operator, ownerUrl);
+    const at = (offset: number) => unixSeconds(createdAt + offset);
+    const list = author.signFixture({
+      kind: 10002,
+      created_at: at(-20),
+      tags: [["r", subjectUrl, "write"]],
+      content: "",
+    });
+    const card = author.signFixture({
+      kind: 0,
+      created_at: at(-10),
+      tags: [],
+      content: JSON.stringify({ display_name: "Carnage", about: "Notes live on my write relay." }),
+    });
+    const note = author.signFixture({
+      kind: 1,
+      created_at: at(0),
+      tags: [],
+      content: "Bitcoin only lives on the subject write relay",
+    });
+    const decoy = author.signFixture({
+      kind: 1,
+      created_at: at(10),
+      tags: [],
+      content: "decoy on the operator relay",
+    });
+    try {
+      await publishMany(ownerUrl, [list, decoy]);
+      await publishMany(subjectUrl, [card, note]);
+      const { app, close } = createApp({ dataDir: dir, now: () => unixSeconds(createdAt + 500_000) });
+      try {
+        const api = await authed(app);
+        const response = await api.get(`/api/profile-lookup?profileId=demo&npub=${encodeURIComponent(author.npub)}`);
+        expect(response.status).toBe(200);
+        const report = (await response.json()) as ProfileLookup;
+        expect(report.metadata.name).toBe("Carnage");
+        expect(report.metadata.about).toBe("Notes live on my write relay.");
+        expect(report.cadence.posts).toBe(1);
+        expect(report.mix.note).toBe(1);
+        expect(JSON.stringify(report)).not.toContain("decoy");
+        expect(await (await api.get("/api/items?profileId=demo")).json()).toEqual([]);
+      } finally {
+        close();
+      }
+    } finally {
+      await ownerRelay.stop();
+      await subjectRelay.stop();
+    }
+  });
+
+  test("pages notes when the requested count exceeds one relay page", async () => {
+    const relay = new LocalRelay();
+    const url = await relay.start();
+    const author = createMockSigner(mode);
+    const notes: RawEvent[] = [];
+    for (let index = 0; index < 150; index += 1) {
+      notes.push(
+        author.signFixture({
+          kind: 1,
+          created_at: unixSeconds(createdAt + index),
+          tags: [],
+          content: `paged note ${index}`,
+        }),
+      );
+    }
+    try {
+      await publishMany(url, notes);
+      const relayRef = relayUrl(url);
+      const newest = await loadAuthorEvents(author.pubkey, [relayRef], { count: 0 }, [1], 1);
+      expect(newest).toHaveLength(1);
+      expect(newest[0]?.created_at).toBe(createdAt + 149);
+
+      const queries = { count: 0 };
+      const loaded = await loadAuthorEvents(author.pubkey, [relayRef], queries, [1], 150, {
+        pageSize: LOOKUP_PAGE_SIZE,
+      });
+      expect(loaded).toHaveLength(150);
+      expect(loaded[0]?.created_at).toBe(createdAt + 149);
+      expect(loaded[149]?.created_at).toBe(createdAt);
+      expect(queries.count).toBe(2);
+
+      const shortQueries = { count: 0 };
+      const short = await loadAuthorEvents(author.pubkey, [relayRef], shortQueries, [1], 80, {
+        pageSize: LOOKUP_PAGE_SIZE,
+      });
+      expect(short).toHaveLength(80);
+      expect(shortQueries.count).toBe(1);
+    } finally {
+      await relay.stop();
+    }
+  });
+
+  test("honours a record count and a date range on the lookup route", async () => {
+    const relay = new LocalRelay();
+    const url = await relay.start();
+    const dir = mkdtempSync(join(tmpdir(), "profile-lookup-range-"));
+    const operator = createMockSigner(mode);
+    const author = createMockSigner(mode);
+    writeProfile(dir, operator, url);
+    const now = unixSeconds(createdAt + 10 * 86_400);
+    const inWindow = author.signFixture({
+      kind: 1,
+      created_at: unixSeconds(now - 3_600),
+      tags: [],
+      content: "fresh bitcoin note inside the day",
+    });
+    const alsoInWindow = author.signFixture({
+      kind: 1,
+      created_at: unixSeconds(now - 7_200),
+      tags: [],
+      content: "second bitcoin note inside the day",
+    });
+    const older = author.signFixture({
+      kind: 1,
+      created_at: unixSeconds(now - 3 * 86_400),
+      tags: [],
+      content: "old bitcoin note outside the day",
+    });
+    try {
+      await publishMany(url, [inWindow, alsoInWindow, older]);
+      const { app, close } = createApp({ dataDir: dir, now: () => now });
+      try {
+        const api = await authed(app);
+        const rejected = await api.get(
+          `/api/profile-lookup?profileId=demo&npub=${encodeURIComponent(author.npub)}&limit=0&range=1w`,
+        );
+        expect(rejected.status).toBe(400);
+        const response = await api.get(
+          `/api/profile-lookup?profileId=demo&npub=${encodeURIComponent(author.npub)}&limit=1&range=1d`,
+        );
+        expect(response.status).toBe(200);
+        const report = (await response.json()) as ProfileLookup;
+        expect(report.cadence.posts).toBe(1);
+        expect(report.mix.note).toBe(1);
+        expect(report.pillars).toEqual([]);
+      } finally {
+        close();
+      }
+    } finally {
+      await relay.stop();
+    }
+  });
+
+  test("test mode keeps bootstrap relays when NIP-65 lists only public relays", async () => {
+    const relay = new LocalRelay();
+    const url = await relay.start();
+    const dir = mkdtempSync(join(tmpdir(), "profile-lookup-public-nip65-"));
+    const operator = createMockSigner(mode);
+    const author = createMockSigner(mode);
+    writeProfile(dir, operator, url);
+    const at = (offset: number) => unixSeconds(createdAt + offset);
+    const list = author.signFixture({
+      kind: 10002,
+      created_at: at(-20),
+      tags: [["r", "wss://relay.damus.io", "write"]],
+      content: "",
+    });
+    const note = author.signFixture({
+      kind: 1,
+      created_at: at(0),
+      tags: [],
+      content: "Bitcoin stays on the loopback bootstrap",
+    });
+    try {
+      await publishMany(url, [list, note]);
+      const { app, close } = createApp({ dataDir: dir, now: () => unixSeconds(createdAt + 500_000) });
+      try {
+        const api = await authed(app);
+        const response = await api.get(`/api/profile-lookup?profileId=demo&npub=${encodeURIComponent(author.npub)}`);
+        expect(response.status).toBe(200);
+        const report = (await response.json()) as ProfileLookup;
+        expect(report.cadence.posts).toBe(1);
+        expect(report.mix.note).toBe(1);
       } finally {
         close();
       }
@@ -287,7 +482,7 @@ describe("profile lookup timing", () => {
         };
         const warmup = await once();
         expect(warmup.cadence.posts).toBe(100);
-        expect(warmup.relayQueries).toBe(2);
+        expect(warmup.relayQueries).toBe(3);
         expect(warmup.metadata.name).toBe("Ada");
         const samples: number[] = [];
         for (let run = 0; run < 5; run += 1) {
@@ -299,7 +494,7 @@ describe("profile lookup timing", () => {
             result.cadence.posts !== 100 ||
             result.mix.note !== 90 ||
             result.mix.reply !== 10 ||
-            result.relayQueries !== 2 ||
+            result.relayQueries !== 3 ||
             bitcoin?.notes !== 40 ||
             result.metadata.name !== "Ada"
           ) {
@@ -313,7 +508,7 @@ describe("profile lookup timing", () => {
           claim: "100 local notes, median under 5s, fail above 20s",
           unit: "ms",
           notes: 100,
-          relayQueries: 2,
+          relayQueries: 3,
           runs: samples,
           summary,
           profileMs: { kind0Fetch: kindMs, noteFetch: noteMs, patternExtract: patternMs },

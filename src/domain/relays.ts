@@ -33,6 +33,22 @@ export function assertRelayAllowed(url: RelayUrl, env: NodeJS.ProcessEnv = proce
   }
 }
 
+export function usableLookupRelays(urls: readonly RelayUrl[], env: NodeJS.ProcessEnv = process.env): RelayUrl[] {
+  const usable: RelayUrl[] = [];
+  const seen = new Set<string>();
+  for (const url of urls) {
+    if (seen.has(url)) continue;
+    seen.add(url);
+    try {
+      assertRelayAllowed(url, env);
+    } catch {
+      continue;
+    }
+    usable.push(url);
+  }
+  return usable;
+}
+
 export type RelayList = {
   readonly read: readonly RelayUrl[];
   readonly write: readonly RelayUrl[];

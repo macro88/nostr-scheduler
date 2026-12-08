@@ -13,7 +13,7 @@ import { LocalRelay } from "../src/test-relay/relay.ts";
 import { shortNpub } from "../web/src/npub.ts";
 
 const mode = { NOSTR_SCHEDULER_MODE: "test" };
-const createdAt = 1_700_000_000;
+const createdAt = Math.floor(Date.now() / 1000) - 5 * 86_400;
 const secret = "nsec1notarealkeyxxxxxxxx";
 
 function startUi(dataDir: string): Promise<ChildProcess> {
@@ -120,6 +120,8 @@ test("looks up a public npub and does not queue a post", async ({ page }) => {
     await goToSection(page, "lookup");
     await expect(page.getByRole("heading", { name: "Lookup" })).toBeVisible();
     await expect(page.getByTestId("empty")).toContainText("Paste a public npub.");
+    await expect(page.getByTestId("lookup-limit")).toHaveValue("100");
+    await expect(page.getByTestId("lookup-range")).toContainText("Last 90 days");
     await page.getByTestId("lookup-npub").fill("hello");
     await page.getByTestId("lookup-submit").click();
     await expect(page.getByText("That isn't an npub. It starts with npub1.")).toBeVisible();
@@ -144,6 +146,8 @@ test("looks up a public npub and does not queue a post", async ({ page }) => {
     await expect(page.getByTestId("lookup").getByRole("button", { name: "Approve" })).toHaveCount(0);
     await expect(page.getByTestId("lookup").getByRole("button", { name: /save|queue|follow|remix/i })).toHaveCount(0);
     expect(lookups).toHaveLength(1);
+    expect(lookups[0]).toContain("limit=100");
+    expect(lookups[0]).toContain("range=90d");
     expect(page.url()).not.toContain("npub=");
     const results = await new AxeBuilder({ page }).analyze();
     const blocking = results.violations.filter((item) => item.impact === "serious" || item.impact === "critical");

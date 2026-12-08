@@ -82,16 +82,59 @@ export async function loadAuthorNotes(
   );
 }
 
+export type AuthorEventFilter = {
+  readonly since?: number;
+  readonly until?: number;
+  readonly pageSize?: number;
+};
+
+function authorFilter(
+  author: HexPubkey,
+  kinds: readonly number[],
+  limit: number,
+  range?: { readonly since?: number; readonly until?: number },
+): Record<string, unknown> {
+  const filter: Record<string, unknown> = { kinds: [...kinds], authors: [author], limit };
+  if (range?.since !== undefined) filter.since = range.since;
+  if (range?.until !== undefined) filter.until = range.until;
+  return filter;
+}
+
 export async function loadAuthorEvents(
   author: HexPubkey,
   relays: readonly RelayUrl[],
   queries: RelayQueries,
   kinds: readonly number[],
   limit: number,
+  filter?: AuthorEventFilter,
 ): Promise<RawEvent[]> {
   const allowed = new Set(kinds);
-  const merged = await readPublicEvents(relays, { kinds: [...allowed], authors: [author], limit }, queries);
-  return newest(merged.values(), (event) => allowed.has(event.kind) && event.pubkey === author, limit);
+  const accept = (event: RawEvent) => allowed.has(event.kind) && event.pubkey === author;
+  const pageSize = filter?.pageSize;
+  if (filter === undefined || pageSize === undefined) {
+    const merged = await readPublicEvents(relays, authorFilter(author, kinds, limit, filter), queries);
+    return newest(merged.values(), accept, limit);
+  }
+  const merged = new Map<string, RawEvent>();
+  let until = filter.until;
+  while (merged.size < limit) {
+    const page = await readPublicEvents(relays, authorFilter(author, kinds, pageSize, { since: filter.since, until }), queries);
+    const rows = newest(page.values(), accept, pageSize);
+    let added = 0;
+    for (const event of rows) {
+      if (merged.has(event.id)) continue;
+      merged.set(event.id, event);
+      added += 1;
+    }
+    if (rows.length < pageSize || added === 0) break;
+    const oldest = rows[rows.length - 1];
+    if (oldest === undefined) break;
+    const nextUntil = oldest.created_at - 1;
+    if (filter.since !== undefined && nextUntil < filter.since) break;
+    if (until !== undefined && nextUntil >= until) break;
+    until = nextUntil;
+  }
+  return newest(merged.values(), accept, limit);
 }
 
 export const FOLLOWER_CAP = 200;
