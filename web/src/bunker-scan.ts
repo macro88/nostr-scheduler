@@ -1,3 +1,11 @@
+import jsQrDecode from "jsqr";
+
+const jsQR = jsQrDecode as unknown as (
+  data: Uint8ClampedArray,
+  width: number,
+  height: number,
+) => { readonly data: string } | null;
+
 const bunkerQr = /bunker:\/\/([0-9a-fA-F]{64})\/?\?(\S*)/i;
 
 export function bunkerUriFromScan(raw: string): string {
@@ -14,26 +22,27 @@ export function bunkerUriFromScan(raw: string): string {
   return `bunker://${pubkey.toLowerCase()}?${query.replace(/[),.;]+$/, "")}`;
 }
 
-type QrHit = { readonly rawValue: string };
-
-type QrDetector = {
-  detect(source: ImageBitmapSource): Promise<readonly QrHit[]>;
-};
-
-function qrDetector(): QrDetector | null {
-  const Ctor = (globalThis as { BarcodeDetector?: new (options: { formats: string[] }) => QrDetector }).BarcodeDetector;
-  if (!Ctor) return null;
-  return new Ctor({ formats: ["qr_code"] });
+async function qrImageData(source: ImageBitmapSource): Promise<ImageData | null> {
+  const owned = !(source instanceof ImageBitmap);
+  const bitmap = owned ? await createImageBitmap(source) : source;
+  try {
+    if (!bitmap.width || !bitmap.height) return null;
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    if (!ctx) throw new Error("This browser cannot read QR codes. Paste the bunker link instead.");
+    ctx.drawImage(bitmap, 0, 0);
+    return ctx.getImageData(0, 0, bitmap.width, bitmap.height);
+  } finally {
+    if (owned) bitmap.close();
+  }
 }
 
 export async function payloadFromQrImage(source: ImageBitmapSource): Promise<string | null> {
-  const detector = qrDetector();
-  if (!detector) throw new Error("This browser cannot read QR codes. Paste the bunker link instead.");
-  const codes = await detector.detect(source);
-  const raw = codes[0]?.rawValue.trim() ?? "";
+  const image = await qrImageData(source);
+  if (!image) return null;
+  const code = jsQR(image.data, image.width, image.height);
+  const raw = code?.data.trim() ?? "";
   return raw || null;
-}
-
-export function canReadQr(): boolean {
-  return qrDetector() !== null;
 }

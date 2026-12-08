@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { Button } from "@macro88/ui";
-import { bunkerUriFromScan, canReadQr, payloadFromQrImage } from "./bunker-scan";
+import { bunkerUriFromScan, payloadFromQrImage } from "./bunker-scan";
 
 export function BunkerQrScan({
   onUri,
@@ -101,10 +101,6 @@ export function BunkerQrScan({
   }, [live]);
 
   async function startCamera() {
-    if (!canReadQr()) {
-      onError("This browser cannot read QR codes. Paste the bunker link instead.");
-      return;
-    }
     try {
       streamRef.current = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
