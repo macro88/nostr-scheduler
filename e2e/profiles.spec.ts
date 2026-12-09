@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
+import QRCode from "qrcode";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 import { LocalRelay } from "../src/test-relay/relay.ts";
 
@@ -827,4 +828,34 @@ test("a bunker link is masked and the secret is not in the page", async ({ page 
   await expect(page.getByLabel("Bunker link")).toHaveValue("");
   await expect(page.getByTestId("pair-state")).toHaveText("Not paired");
   await expect(page.locator("body")).not.toContainText(secret);
+});
+
+test("an Amber QR photo fills the bunker link", async ({ page }) => {
+  const relay = new LocalRelay();
+  const url = await relay.start();
+  const signer = createMockSigner({ NOSTR_SCHEDULER_MODE: "test" });
+  const remote = "cd".repeat(32);
+  const secret = "pairing-secret-value";
+  const bunkerUri = `bunker://${remote}?relay=${encodeURIComponent("wss://relay.example")}&secret=${secret}`;
+  mkdirSync("e2e/run", { recursive: true });
+  await QRCode.toFile("e2e/run/amber-bunker.png", bunkerUri, { type: "png", margin: 1, width: 280 });
+  await QRCode.toFile("e2e/run/amber-nostrconnect.png", `nostrconnect://${remote}?relay=${encodeURIComponent("wss://relay.example")}&secret=${secret}`, {
+    type: "png",
+    margin: 1,
+    width: 280,
+  });
+  await page.goto("/");
+  await emptyProfiles(page);
+  await createProfile(page, "Desk", signer.npub, url);
+  await page.reload();
+  await page.getByTestId("profile").click();
+  await page.getByTestId("manage-profiles").click();
+  await page.getByTestId("add-profile").click();
+  await page.getByRole("radio", { name: "Bunker (NIP-46)" }).click();
+  await expect(page.getByTestId("scan-bunker-qr")).toBeVisible();
+  await page.getByTestId("bunker-qr-file").setInputFiles("e2e/run/amber-nostrconnect.png");
+  await expect(page.getByText("That QR is for Amber to scan. Open Amber's bunker QR instead.")).toBeVisible();
+  await page.getByTestId("bunker-qr-file").setInputFiles("e2e/run/amber-bunker.png");
+  await expect(page.getByLabel("Bunker link")).toHaveValue(bunkerUri);
+  await relay.stop();
 });
