@@ -136,9 +136,7 @@ export type BunkerUnsigned = {
   readonly content: string;
 };
 
-export async function signWithBunker(args: BunkerSession & { event: BunkerUnsigned }): Promise<string> {
-  const call = await openBunker(args);
-  const result = await call("sign_event", [JSON.stringify(args.event)]);
+function signatureFromBunkerResult(result: string, event: BunkerUnsigned, userPubkey: HexPubkey): string {
   let parsed: unknown;
   try {
     parsed = JSON.parse(result);
@@ -146,9 +144,46 @@ export async function signWithBunker(args: BunkerSession & { event: BunkerUnsign
     throw new Error("bunker returned a result that is not JSON");
   }
   const signed = parseRawEvent(parsed);
-  if (signed.pubkey !== args.userPubkey) throw new BunkerPubkeyMismatch();
-  if (canonicalPayload(signed) !== canonicalPayload(args.event)) throw new Error("bunker signed a different event");
+  if (signed.pubkey !== userPubkey) throw new BunkerPubkeyMismatch();
+  if (canonicalPayload(signed) !== canonicalPayload(event)) throw new Error("bunker signed a different event");
   return signed.sig;
+}
+
+export async function signWithBunker(args: BunkerSession & { event: BunkerUnsigned }): Promise<string> {
+  const call = await openBunker(args);
+  const result = await call("sign_event", [JSON.stringify(args.event)]);
+  return signatureFromBunkerResult(result, args.event, args.userPubkey);
+}
+
+export async function openNostrConnect(args: {
+  sessionDir: string;
+  relays: readonly RelayUrl[];
+  secret: string;
+  now: () => UnixSeconds;
+  session?: SessionLoadOptions;
+  timeoutMs?: number;
+}): Promise<{ userPubkey: HexPubkey; signAuthEvent: (event: BunkerUnsigned) => Promise<string> }> {
+  const session = loadOrCreateSession(args.sessionDir, args.session);
+  const found = await awaitNostrConnect({
+    session,
+    relays: args.relays,
+    secret: args.secret,
+    timeoutMs: args.timeoutMs,
+  });
+  const call: Nip46Caller = (method, params) =>
+    bunkerRequest({
+      session,
+      bunkerPubkey: found.bunkerPubkey,
+      relays: found.relays,
+      method,
+      params,
+      createdAt: args.now(),
+    });
+  const userPubkey = hexPubkey((await call("get_public_key", [])).trim());
+  return {
+    userPubkey,
+    signAuthEvent: async (event) => signatureFromBunkerResult(await call("sign_event", [JSON.stringify(event)]), event, userPubkey),
+  };
 }
 
 export async function pairFromNostrConnect(args: {

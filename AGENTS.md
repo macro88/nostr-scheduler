@@ -1,5 +1,9 @@
 # Agent notes
 
+## Human operator UX
+
+For sign-in, pairing, and other flows a person runs, prefer the better human path. Example: show a Nostr Connect QR for Amber to scan; do not lead with the laptop camera scanning Amber. See `.cursor/rules/human-operator-ux.mdc`.
+
 ## No AI attribution
 
 Public commits, pull requests, and issues must show only the human contributor.

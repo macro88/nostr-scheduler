@@ -12,7 +12,7 @@ import { loginProofRequest, signedAuthEvent, type EventSigner } from "../web/src
 const host = "127.0.0.1:4173";
 const dirs: string[] = [];
 const closers: Array<() => void> = [];
-const extensionMessage = "A browser extension has to sign this challenge. A bunker can sign in on the login screen.";
+const extensionMessage = "A browser extension has to sign this challenge. Nostr Connect can sign in on the login screen.";
 
 function tempDir(): string {
   const dir = mkdtempSync(join(tmpdir(), "sched-auth-proof-"));

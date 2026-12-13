@@ -24,6 +24,7 @@ import {
   type AuthProofSubmission,
   type ChallengePurpose,
 } from "../auth/challenge.ts";
+import { loginConnectExpired, loginConnectId, loginConnectRelays, type LoginConnectPending } from "../auth/connect.ts";
 import { npubFromPubkey, pubkeyFromNpub } from "../domain/bech32.ts";
 import { hexPubkey, InputError, researchId, signature, suggestionId, unixSeconds, type HexPubkey, type Npub } from "../domain/brand.ts";
 import { parseDraft } from "../domain/draft.ts";
@@ -35,6 +36,7 @@ import {
   BunkerPubkeyMismatch,
   buildNostrConnectUri,
   connectBunker,
+  openNostrConnect,
   pairFromNostrConnect,
   pairingSecret,
   parseBunkerUri,
@@ -72,6 +74,8 @@ import {
 } from "./sign-batch.ts";
 import {
   authChallengeSchema,
+  authConnectAwaitSchema,
+  authConnectSchema,
   authEventSchema,
   authVerifyBunkerSchema,
   authVerifySchema,
@@ -170,6 +174,8 @@ export function createApp(options: AppOptions) {
   const listeners = new Set<Listener>();
   const cursors = new Map<string, SignCursor>();
   const connectSecrets = new Map<string, { secret: string; relays: Profile["relays"]["configured"] }>();
+  const loginConnects = new Map<string, LoginConnectPending>();
+  const loginConnectBusy = new Set<string>();
   const sessionOptions: SessionLoadOptions =
     runtimeMode() === "test" || runtimeMode() === "demo" ? { store: memorySessionStore() } : {};
   const notify = () => {
@@ -431,6 +437,90 @@ export function createApp(options: AppOptions) {
       return c.json({ error: "bunker_failed" }, 401);
     }
     return finishLogin(c, masterNpub, body.challengeId, { kind: "signature", signature: signature(sig) });
+  });
+  const readAuthBody = async (c: Context): Promise<unknown> => {
+    const raw = await c.req.text();
+    if (containsPrivateKey(raw)) assertValueHasNoPrivateKey(raw);
+    if (raw.trim() === "") return {};
+    try {
+      return JSON.parse(raw) as unknown;
+    } catch {
+      throw new InputError("body", "expected JSON");
+    }
+  };
+  const sweepLoginConnects = (at: UnixSeconds) => {
+    for (const [id, row] of loginConnects) {
+      if (loginConnectExpired(row.createdAt, at)) loginConnects.delete(id);
+    }
+  };
+  const optionalNpub = (value: string | undefined): Npub | undefined => (value === undefined ? undefined : readMasterNpub(value));
+  app.post("/api/auth/connect", async (c) => {
+    const body = authConnectSchema.parse(await readAuthBody(c));
+    const claimed = optionalNpub(body.npub);
+    const relays = loginConnectRelays();
+    const at = now();
+    sweepLoginConnects(at);
+    const session = loadOrCreateSession(join(options.dataDir, "nip46"), sessionOptions);
+    const secret = pairingSecret();
+    const id = loginConnectId();
+    const pending: LoginConnectPending = claimed ? { id, secret, relays, createdAt: at, npub: claimed } : { id, secret, relays, createdAt: at };
+    loginConnects.set(id, pending);
+    const connectUri = buildNostrConnectUri({
+      clientPubkey: session.pubkey,
+      relays,
+      secret,
+      name: "nostr-scheduler",
+    });
+    return c.json({ pendingId: id, connectUri, relays });
+  });
+  app.post("/api/auth/connect/await", async (c) => {
+    const body = authConnectAwaitSchema.parse(await readAuthBody(c));
+    const claimed = optionalNpub(body.npub);
+    const at = now();
+    const pending = loginConnects.get(body.pendingId);
+    sweepLoginConnects(at);
+    if (!pending) return c.json({ error: "unknown_connect" }, 400);
+    if (loginConnectExpired(pending.createdAt, at)) {
+      loginConnects.delete(pending.id);
+      return c.json({ error: "connect_expired" }, 400);
+    }
+    if (claimed && pending.npub && claimed !== pending.npub) return c.json({ error: "npub_mismatch" }, 400);
+    if (loginConnectBusy.has(pending.id)) return c.json({ error: "connect_busy" }, 409);
+    const expected = claimed ?? pending.npub;
+    loginConnectBusy.add(pending.id);
+    try {
+      const opened = await openNostrConnect({
+        sessionDir: join(options.dataDir, "nip46"),
+        relays: pending.relays,
+        secret: pending.secret,
+        now,
+        session: sessionOptions,
+      });
+      const masterNpub = npubFromPubkey(opened.userPubkey);
+      if (expected && masterNpub !== expected) {
+        loginConnects.delete(pending.id);
+        return c.json({ error: "bunker_mismatch" }, 401);
+      }
+      const host = readRequestHost(c.req.header("host") ?? "");
+      const row = accounts.insertChallenge({ npub: masterNpub, domain: host, createdAt: now() });
+      let sig: string;
+      try {
+        sig = await opened.signAuthEvent(proofEvent(c, row));
+      } catch (error) {
+        if (error instanceof BunkerPubkeyMismatch) return c.json({ error: error.code }, 401);
+        return c.json({ error: "bunker_failed" }, 401);
+      }
+      loginConnects.delete(pending.id);
+      return finishLogin(c, masterNpub, row.id, { kind: "signature", signature: signature(sig) });
+    } catch (error) {
+      if (error instanceof BunkerPubkeyMismatch) return c.json({ error: error.code }, 401);
+      const message = error instanceof Error ? error.message : "";
+      if (/did not connect in time/i.test(message)) return c.json({ error: "connect_timeout" }, 401);
+      if (/pairing relay connection failed/i.test(message)) return c.json({ error: "connect_relay" }, 502);
+      return c.json({ error: "bunker_failed" }, 401);
+    } finally {
+      loginConnectBusy.delete(pending.id);
+    }
   });
   app.post("/api/auth/mock", (c) => {
     if (mode !== "test" && mode !== "demo") return c.json({ error: "not found" }, 404);

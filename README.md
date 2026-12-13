@@ -101,7 +101,7 @@ cp .env.public.example .env.public
 docker compose --env-file .env.public -f docker-compose.public.yml up -d --build
 ```
 
-6. Open `https://<host>/`. Sign in with your master npub. Pay the invoice when LNbits is set. Open Team. Mint a bot token. The page shows the secret once.
+6. Open `https://<host>/`. Sign in with a browser extension, or let Amber scan the Nostr Connect code. Pay the invoice when LNbits is set. Open Team. Mint a bot token. The page shows the secret once.
 7. In the Grok Bot connector, choose Remote HTTPS. Set the URL to the value Team shows. That value is `https://<host>/mcp` when `NOSTR_SCHEDULER_MCP_CONNECT` is empty. Send the header `Authorization: Bearer <token>`.
 
 `docker-compose.public.yml` sets `NOSTR_SCHEDULER_TENANCY=on`, so `POST /mcp` requires that bearer token. A browser session does not authorize `/mcp`. Leave `NOSTR_SCHEDULER_MCP_REQUIRE_TOKEN` unset here. That variable is for a loopback process that should still require a token.

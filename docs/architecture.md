@@ -35,7 +35,7 @@ The queue and the publisher depend on signed events and relay URLs. Criteria sta
 Every adapter takes an unsigned kind-1 event and returns a signed one. Callers check the id, the signature, and that the payload still matches before the queue will store it.
 
 - NIP-07. Node cannot see `window.nostr`. The app binds `127.0.0.1`, serves one page, and that page calls `window.nostr.signEvent`. The page has no field for a secret. If no signer is present, the page says so and the session fails.
-- NIP-46. Sign shows a `nostrconnect://` QR for Amber (and other bunkers) and listens for the connect reply. You can still paste a `bunker://` URI. The profile stores the bunker URI after pairing. During review the app talks to that bunker over the relays in the URI. The session key that encrypts that traffic is created in `src/signers/nip46-session.ts`. It is stored in the OS keychain. A mode `0600` file is used only after an explicit opt-in, and an old file is moved into the keychain and deleted. The connect request asks for `sign_event` on kind 1 and on kind 27235. A bunker that already granted kind 1 only needs a fresh pair before it can sign a login.
+- NIP-46. Sign and login each show a `nostrconnect://` QR for Amber (and other bunkers) and listen for the connect reply. You can still paste a `bunker://` URI. Login does not store that URI. The profile stores the bunker URI after pairing. During review the app talks to that bunker over the relays in the URI. The session key that encrypts that traffic is created in `src/signers/nip46-session.ts`. It is stored in the OS keychain. A mode `0600` file is used only after an explicit opt-in, and an old file is moved into the keychain and deleted. The connect request asks for `sign_event` on kind 1 and on kind 27235. A bunker that already granted kind 1 only needs a fresh pair before it can sign a login.
 - NIP-55. This is an Android intent flow. On a desktop the adapter refuses and tells you to use a bunker.
 
 Batch signing walks approved items in order. A thread is signed root first. Each reply is built with the signed root id, then signed. `created_at` is the scheduled time.
@@ -110,7 +110,13 @@ When the variable is set, the data directory gets one `.tenant-key`. Tenancy off
 
 Login and profile linking sign a [NIP-98](https://github.com/nostr-protocol/nips/blob/master/98.md) event. The kind is 27235. The content is empty. The tags, in order, are `u`, `method`, and `challenge`. Verify requires those three tags and no others.
 
-`POST /api/auth/challenge` returns `challengeId`, `verifyUrl`, `method`, and the unsigned event. A browser extension signs that event. The page posts the signed event to `POST /api/auth/verify`. The page posts a bunker link to `POST /api/auth/verify-bunker`. The server then asks the bunker to sign the same event. A valid proof loads or creates the account and sets the `ns_session` cookie. Calls after verify send that cookie.
+The sign-in page offers two choices. Browser extension signs a challenge from `POST /api/auth/challenge` and posts the event to `POST /api/auth/verify`. Nostr Connect shows a QR for Amber.
+
+`POST /api/auth/connect` starts that QR. The body may include `npub`. The response is `pendingId`, `connectUri`, and `relays`. `connectUri` is a `nostrconnect://` URI. The request asks for `sign_event` on kind 1 and kind 27235. No profile is required. The relays are `NOSTR_SCHEDULER_CONNECT_RELAYS`, a comma-separated list. When that variable is unset, the server uses `wss://relay.damus.io` and `wss://nos.lol`. When a relay refuses the connection, login tries the next relay in that list. A pending connect expires after 5 minutes.
+
+`POST /api/auth/connect/await` takes `pendingId` and an optional `npub`. The server waits for Amber, reads the bunker pubkey, and rejects the login when `npub` does not match. It then asks the bunker to sign a NIP-98 challenge. The response is the same session JSON as `POST /api/auth/verify`. The server does not store the bunker URI. A bunker that already granted kind 1 only needs a fresh pair before it can sign a login.
+
+The page can also post a pasted `bunker://` URL to `POST /api/auth/verify-bunker`. The server asks that bunker to sign the same event. A valid proof loads or creates the account and sets the `ns_session` cookie. Calls after verify send that cookie.
 
 A link proof uses the same kind, empty content, and tag order. `POST /api/profiles/links/challenge` returns the unsigned event. `POST /api/profiles/links` checks the signature. On a link proof, `u` is the absolute URL of `/api/profiles/links`. On a login proof, `u` is the absolute URL of `/api/auth/verify`.
 

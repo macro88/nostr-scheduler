@@ -4,7 +4,14 @@ import type { Context, MiddlewareHandler } from "hono";
 import { readPublicHost, requestAuthority } from "./public-host.ts";
 
 const COOKIE = "ns_session";
-const OPEN_POSTS = new Set(["/api/auth/challenge", "/api/auth/verify", "/api/auth/verify-bunker", "/api/auth/mock"]);
+const OPEN_POSTS = new Set([
+  "/api/auth/challenge",
+  "/api/auth/verify",
+  "/api/auth/verify-bunker",
+  "/api/auth/connect",
+  "/api/auth/connect/await",
+  "/api/auth/mock",
+]);
 
 export function isLoopbackHost(host: string): boolean {
   const name = host.replace(/^\[|\]$/g, "").split(":")[0] ?? "";

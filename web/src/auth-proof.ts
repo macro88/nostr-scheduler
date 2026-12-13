@@ -92,7 +92,7 @@ function withSignature(event: UnsignedAuthEvent, value: unknown): SignedAuthEven
 
 export async function signedAuthEvent(body: unknown, signer: EventSigner | null): Promise<{ challengeId: string; event: SignedAuthEvent }> {
   if (typeof signer?.signEvent !== "function") {
-    throw new Error("A browser extension has to sign this challenge. A bunker can sign in on the login screen.");
+    throw new Error("A browser extension has to sign this challenge. Nostr Connect can sign in on the login screen.");
   }
   const record = challengeRecord(body);
   const event = unsignedEvent(record);

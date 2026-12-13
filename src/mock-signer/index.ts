@@ -60,91 +60,170 @@ function textOf(data: RawData): string {
   return data.toString("utf8");
 }
 
+type MockBunker = {
+  user: ReturnType<typeof createMockSigner>;
+  bunker: ReturnType<typeof createSession>;
+  secret: string;
+  permissions: string[];
+};
+
+function waitOpen(ws: WebSocket): Promise<void> {
+  return new Promise((resolve, reject) => {
+    ws.once("open", () => resolve());
+    ws.once("error", () => reject(new Error("mock bunker failed to connect")));
+  });
+}
+
+function respondToBunker(ws: WebSocket, state: MockBunker, data: RawData): void {
+  void (async () => {
+    let message: unknown;
+    try {
+      message = JSON.parse(textOf(data));
+    } catch {
+      return;
+    }
+    if (!Array.isArray(message) || message[0] !== "EVENT") return;
+    const raw = parseRawEvent(message[2]);
+    if (raw.kind !== 24133) return;
+    const body = JSON.parse(decryptPayload(raw.content, state.bunker.secretKey, raw.pubkey)) as {
+      id?: string;
+      method?: string;
+      params?: string[];
+    };
+    const params = body.params ?? [];
+    let result = "";
+    if (body.method === "connect") {
+      const provided = params[1] ?? "";
+      const perms = params[2] ?? "";
+      state.permissions.push(perms);
+      if (provided !== state.secret || perms !== SIGN_EVENT_PERMISSION || /encrypt|decrypt/.test(perms)) return;
+      result = "ack";
+    } else if (body.method === "get_public_key") {
+      result = state.user.pubkey;
+    } else if (body.method === "sign_event") {
+      const unsigned = JSON.parse(params[0] ?? "{}") as {
+        kind?: number;
+        created_at?: number;
+        tags?: EventTag[];
+        content?: string;
+      };
+      if (unsigned.kind === LOGIN_KIND) {
+        result = JSON.stringify(
+          state.user.signFixture({
+            kind: LOGIN_KIND,
+            created_at: unixSeconds(unsigned.created_at ?? 0),
+            tags: unsigned.tags ?? [],
+            content: unsigned.content ?? "",
+          }),
+        );
+      } else if (unsigned.kind === 1) {
+        result = JSON.stringify(
+          await state.user.signEvent({
+            kind: 1,
+            pubkey: state.user.pubkey,
+            created_at: unixSeconds(unsigned.created_at ?? 0),
+            tags: unsigned.tags ?? [],
+            content: unsigned.content ?? "",
+          }),
+        );
+      } else {
+        return;
+      }
+    } else {
+      return;
+    }
+    const content = encryptPayload(JSON.stringify({ id: body.id, result }), state.bunker.secretKey, raw.pubkey);
+    const response = signKind24133({
+      session: state.bunker,
+      remotePubkey: raw.pubkey,
+      content,
+      createdAt: unixSeconds(Math.floor(Date.now() / 1000)),
+    });
+    ws.send(JSON.stringify(["EVENT", response]));
+  })();
+}
+
 export async function startMockBunker(
   relay: RelayUrl,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<{ uri: string; pubkey: HexPubkey; permissions: string[]; close: () => void }> {
   const user = createMockSigner(env);
   const bunker = createSession();
-  const connection = "demo-connection";
   const permissions: string[] = [];
-  const uri = `bunker://${bunker.pubkey}?relay=${encodeURIComponent(relay)}&secret=${connection}`;
+  const secret = "demo-connection";
+  const uri = `bunker://${bunker.pubkey}?relay=${encodeURIComponent(relay)}&secret=${secret}`;
   const ws = new WebSocket(relay);
-  await new Promise<void>((resolve, reject) => {
-    ws.once("open", () => resolve());
-    ws.once("error", () => reject(new Error("mock bunker failed to connect")));
-  });
+  await waitOpen(ws);
+  const state: MockBunker = { user, bunker, secret, permissions };
+  ws.on("message", (data) => respondToBunker(ws, state, data));
   ws.send(JSON.stringify(["REQ", "bunker", { kinds: [24133], "#p": [bunker.pubkey] }]));
+  return {
+    uri,
+    pubkey: user.pubkey,
+    permissions,
+    close() {
+      ws.close();
+    },
+  };
+}
+
+export async function answerNostrConnect(
+  connectUri: string,
+  env: NodeJS.ProcessEnv = process.env,
+  user: ReturnType<typeof createMockSigner> = createMockSigner(env),
+): Promise<{ pubkey: HexPubkey; permissions: string[]; close: () => void }> {
+  let parsed: URL;
+  try {
+    parsed = new URL(connectUri);
+  } catch {
+    throw new Error("not a nostrconnect URI");
+  }
+  if (parsed.protocol !== "nostrconnect:") throw new Error("not a nostrconnect URI");
+  const clientPubkey = hexPubkey(parsed.hostname);
+  const secret = parsed.searchParams.get("secret");
+  const relayCandidates = parsed.searchParams.getAll("relay");
+  if (!secret) throw new Error("nostrconnect URI needs a secret");
+  if (relayCandidates.length === 0) throw new Error("nostrconnect URI needs a relay");
+  const perms = parsed.searchParams.get("perms") ?? "";
+  const bunker = createSession();
+  const permissions = perms === "" ? [] : [perms];
+  const state: MockBunker = { user, bunker, secret, permissions };
+  let ws: WebSocket | null = null;
+  for (const candidate of relayCandidates) {
+    const next = new WebSocket(candidate);
+    try {
+      await waitOpen(next);
+      ws = next;
+      break;
+    } catch {
+      next.close();
+    }
+  }
+  if (!ws) throw new Error("mock bunker failed to connect");
+  let announced = false;
   ws.on("message", (data) => {
-    void (async () => {
-      let message: unknown;
-      try {
-        message = JSON.parse(textOf(data));
-      } catch {
-        return;
-      }
-      if (!Array.isArray(message) || message[0] !== "EVENT") return;
-      const raw = parseRawEvent(message[2]);
-      if (raw.kind !== 24133) return;
-      const body = JSON.parse(decryptPayload(raw.content, bunker.secretKey, raw.pubkey)) as {
-        id?: string;
-        method?: string;
-        params?: string[];
-      };
-      const params = body.params ?? [];
-      let result = "";
-      if (body.method === "connect") {
-        const provided = params[1] ?? "";
-        const perms = params[2] ?? "";
-        permissions.push(perms);
-        if (provided !== connection || perms !== SIGN_EVENT_PERMISSION || /encrypt|decrypt/.test(perms)) return;
-        result = "ack";
-      } else if (body.method === "get_public_key") {
-        result = user.pubkey;
-      } else if (body.method === "sign_event") {
-        const unsigned = JSON.parse(params[0] ?? "{}") as {
-          kind?: number;
-          created_at?: number;
-          tags?: EventTag[];
-          content?: string;
-        };
-        if (unsigned.kind === LOGIN_KIND) {
-          result = JSON.stringify(
-            user.signFixture({
-              kind: LOGIN_KIND,
-              created_at: unixSeconds(unsigned.created_at ?? 0),
-              tags: unsigned.tags ?? [],
-              content: unsigned.content ?? "",
-            }),
-          );
-        } else if (unsigned.kind === 1) {
-          result = JSON.stringify(
-            await user.signEvent({
-              kind: 1,
-              pubkey: user.pubkey,
-              created_at: unixSeconds(unsigned.created_at ?? 0),
-              tags: unsigned.tags ?? [],
-              content: unsigned.content ?? "",
-            }),
-          );
-        } else {
-          return;
-        }
-      } else {
-        return;
-      }
-      const content = encryptPayload(JSON.stringify({ id: body.id, result }), bunker.secretKey, raw.pubkey);
+    let message: unknown;
+    try {
+      message = JSON.parse(textOf(data));
+    } catch {
+      return;
+    }
+    if (Array.isArray(message) && message[0] === "EOSE" && !announced) {
+      announced = true;
+      const content = encryptPayload(JSON.stringify({ result: secret }), bunker.secretKey, clientPubkey);
       const response = signKind24133({
         session: bunker,
-        remotePubkey: raw.pubkey,
+        remotePubkey: clientPubkey,
         content,
         createdAt: unixSeconds(Math.floor(Date.now() / 1000)),
       });
       ws.send(JSON.stringify(["EVENT", response]));
-    })();
+      return;
+    }
+    respondToBunker(ws, state, data);
   });
+  ws.send(JSON.stringify(["REQ", "bunker", { kinds: [24133], "#p": [bunker.pubkey] }]));
   return {
-    uri,
     pubkey: user.pubkey,
     permissions,
     close() {

@@ -129,6 +129,15 @@ export const authVerifyBunkerSchema = z.object({
   bunkerUri: z.string().trim().min(1).optional(),
 });
 
+export const authConnectSchema = z.object({
+  npub: z.string().min(1).optional(),
+});
+
+export const authConnectAwaitSchema = z.object({
+  pendingId: z.string().min(1),
+  npub: z.string().min(1).optional(),
+});
+
 export const botLabelSchema = z.object({
   label: z.string().trim().min(1).max(64),
 });

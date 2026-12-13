@@ -113,6 +113,12 @@ export class LocalRelay {
     return [...this.events.keys()];
   }
 
+  subscriptionCount(): number {
+    let count = 0;
+    for (const subs of this.subs.values()) count += subs.length;
+    return count;
+  }
+
   private onMessage(socket: WebSocket, raw: string): void {
     let message: unknown;
     try {

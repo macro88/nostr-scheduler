@@ -224,17 +224,18 @@ function textOf(data: RawData): string {
   return data.toString("utf8");
 }
 
-export async function awaitNostrConnect(args: {
+const relayConnectionFailed = "pairing relay connection failed";
+
+function awaitNostrConnectRelay(args: {
   session: Session;
+  relay: RelayUrl;
   relays: readonly RelayUrl[];
   secret: string;
   timeoutMs?: number;
 }): Promise<{ bunkerPubkey: HexPubkey; relays: readonly RelayUrl[]; secret: string }> {
-  const relay = args.relays[0];
-  if (!relay) throw new Error("add a relay before pairing");
-  assertRelayAllowed(relay);
+  assertRelayAllowed(args.relay);
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(relay);
+    const ws = new WebSocket(args.relay);
     let settled = false;
     const finish = (error: Error | null, value?: { bunkerPubkey: HexPubkey; relays: readonly RelayUrl[]; secret: string }) => {
       if (settled) return;
@@ -249,7 +250,7 @@ export async function awaitNostrConnect(args: {
       () => finish(new Error("Amber did not connect in time. Keep the QR open and try again.")),
       args.timeoutMs ?? (process.env.NOSTR_SCHEDULER_MODE === "test" || process.env.NOSTR_SCHEDULER_MODE === "demo" ? 3_000 : 120_000),
     );
-    ws.on("error", () => finish(new Error("pairing relay connection failed")));
+    ws.on("error", () => finish(new Error(relayConnectionFailed)));
     ws.on("open", () => {
       ws.send(JSON.stringify(["REQ", "nostrconnect", { kinds: [24133], "#p": [args.session.pubkey], limit: 0 }]));
     });
@@ -274,12 +275,35 @@ export async function awaitNostrConnect(args: {
           return;
         }
         if (body.result !== args.secret) return;
-        finish(null, { bunkerPubkey, relays: args.relays, secret: args.secret });
+        const relays = [args.relay, ...args.relays.filter((item) => item !== args.relay)];
+        finish(null, { bunkerPubkey, relays, secret: args.secret });
       } catch {
         return;
       }
     });
   });
+}
+
+export async function awaitNostrConnect(args: {
+  session: Session;
+  relays: readonly RelayUrl[];
+  secret: string;
+  timeoutMs?: number;
+}): Promise<{ bunkerPubkey: HexPubkey; relays: readonly RelayUrl[]; secret: string }> {
+  if (args.relays.length === 0) throw new Error("add a relay before pairing");
+  let lastError: Error | null = null;
+  for (const relay of args.relays) {
+    try {
+      return await awaitNostrConnectRelay({ ...args, relay });
+    } catch (error) {
+      if (error instanceof Error && error.message === relayConnectionFailed) {
+        lastError = error;
+        continue;
+      }
+      throw error;
+    }
+  }
+  throw lastError ?? new Error(relayConnectionFailed);
 }
 
 export async function bunkerRequest(args: {

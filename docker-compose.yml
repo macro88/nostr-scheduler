@@ -17,4 +17,7 @@ services:
       # NOSTR_SCHEDULER_LNBITS_ADMIN_KEY: replace-with-invoice-key
       # NOSTR_SCHEDULER_PRICE_SATS: "2100"
       NOSTR_SCHEDULER_MCP_CONNECT: http://127.0.0.1:4173/mcp
+      # Nostr Connect login uses this comma-separated list when set.
+      # When it is unset, login uses wss://relay.damus.io and wss://nos.lol.
+      # NOSTR_SCHEDULER_CONNECT_RELAYS: wss://relay.damus.io,wss://nos.lol
       PORT: "4173"

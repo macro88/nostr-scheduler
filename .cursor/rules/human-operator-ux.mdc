@@ -1,0 +1,21 @@
+---
+description: Prefer the better human UX for operator-facing flows
+alwaysApply: true
+---
+
+# Human operator UX
+
+For any flow a human operates (sign-in, pairing, approve, scan, connect), choose the path that is easiest for a person holding a phone or using a browser. Do not pick the path that was cheaper to wire if it makes the human do more work.
+
+## Failure mode that caused this rule
+
+Login used the laptop camera to scan Amber’s bunker QR. The familiar Nostr Connect pattern is the opposite: the website shows a QR, Amber scans it, the page waits for approval. Both are valid NIP-46. Only the second is good operator UX.
+
+## Rules of thumb
+
+- Remote signer / Amber: website shows `nostrconnect://` QR + Copy URI + “Waiting for approval…”. Paste `bunker://` is a fallback, not the primary path.
+- Prefer “phone scans website” over “website opens a camera at the phone.”
+- Prefer empty or labeled prompts the signer shows over cryptic payloads when the NIP allows.
+- Match patterns users already know from Primal, Snort, BitByBit Arena, and similar apps when a NIP leaves room.
+
+Bot and MCP paths can stay machine-oriented. This rule is for humans.
