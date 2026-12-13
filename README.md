@@ -16,9 +16,13 @@ You sign with a signer you already use.
 
 A mock signer exists for tests and the local demo only. It generates a throwaway key in memory and will not attach to a profile outside test or demo mode. The demo does not keep that key on disk.
 
-A bunker connection keeps a session key so it can talk to the bunker. That key is not an `nsec`. It cannot sign a post by itself. It can only ask the bunker to sign, and the connect request asks for `sign_event` on kind 1 alone. It does not ask for encrypt or decrypt permission.
+A bunker connection keeps a session key so it can talk to the bunker. That key is not an `nsec`. It cannot sign a post by itself. It can only ask the bunker to sign. The connect request asks for `sign_event` on kind 1 and on the login challenge, kind 27235. It does not ask for encrypt or decrypt permission. A bunker that already granted kind 1 only needs a fresh pair before it can sign a login.
 
-By default the session key is stored in the OS keychain: macOS Keychain, Secret Service on Linux, or Windows Credential Manager. If no keychain is available, pairing stops. Pass `--allow-file-session`, or set `NOSTR_SCHEDULER_ALLOW_FILE_SESSION=1`, to store it in `data/nip46/client.json` with mode `0600` instead. The app prints a warning when it does that. Anyone who can read that file can ask the bunker for signatures within the permissions the bunker granted.
+Sign-in and profile linking sign this kind 27235 event. The tags, the 5-minute window, and the verify URL are in [Login and profile links](docs/architecture.md#login-and-profile-links).
+
+By default the session key is stored in the OS keychain: macOS Keychain, Secret Service on Linux, or Windows Credential Manager. If no keychain is available, pairing stops. Pass `--allow-file-session`, or set `NOSTR_SCHEDULER_ALLOW_FILE_SESSION=1`, to store it in `data/nip46/client.json` with mode `0600` instead. The app prints a warning when it does that. When `client.json` is plaintext, anyone who can read it can ask the bunker for signatures within the permissions the bunker granted.
+
+Set `NOSTR_SCHEDULER_KEK` to encrypt `profiles.yaml` and `client.json`. Use 64 hex characters or base64 for a 32-byte key. Leave it unset to keep those files plaintext. That is the local default. The byte layout is in [Encryption at rest](docs/architecture.md#encryption-at-rest).
 
 An existing `client.json` is copied into the keychain and then deleted.
 
@@ -57,6 +61,56 @@ profiles:
 ```
 
 Do not put an `nsec` in any config file. `read_nip65` defaults to false when omitted. A relay that is not on the loopback interface is not used for publishing until that profile sets `allow_public_relays: true`. See [Profiles](#profiles).
+
+## Run on this machine
+
+`docker-compose.yml` is for OrbStack or Linux host networking. The server binds to `127.0.0.1`, and host networking makes that address this machine. For a VPS, use [Hosted](#hosted).
+
+```bash
+docker compose up -d --build
+```
+
+The UI is `http://127.0.0.1:4173`. MCP for bots is `http://127.0.0.1:4173/mcp`. Send one JSON-RPC object as POST. Loopback accepts that POST with no bearer token. Set `NOSTR_SCHEDULER_MCP_REQUIRE_TOKEN=1` when a tunnel should require a bot token. `docker-compose.yml` leaves the flag unset, so OrbStack team MCP stays open.
+
+Stdio MCP on the host is still `node src/cli/main.ts mcp --data data`.
+
+The bunker session file is inside `data/nip46`. When that file is plaintext, anyone who can read it can ask the bunker to sign. `docker-compose.yml` does not set `NOSTR_SCHEDULER_KEK`, so the file stays plaintext. Scheduled notes go out only while this container is running.
+
+## Hosted
+
+A Grok Bot on another machine uses this path. The connector is Remote HTTPS. The bot sends `Authorization: Bearer <token>` to `https://<host>/mcp`.
+
+Do not use Always-allow. Do not run the bot through a shell on your laptop. Do not give the bot `http://127.0.0.1`.
+
+`docker-compose.yml` is the laptop file. It stays on loopback. `docker-compose.public.yml` is the VPS file. Caddy listens on ports 80 and 443. The app keeps listening on `127.0.0.1:4173`.
+
+Do these steps on the VPS.
+
+1. Point a DNS name at the VPS. Open ports 80 and 443. Leave port 4173 closed.
+2. Copy the env template.
+
+```bash
+cp .env.public.example .env.public
+```
+
+3. Edit `.env.public`. Set `NOSTR_SCHEDULER_PUBLIC_HOST` to the DNS name, with no scheme and no path. Set `NOSTR_SCHEDULER_KEK` to 32 bytes, as 64 hex characters or as base64. The process exits when the public host is set and that key is missing or malformed.
+4. Set `NOSTR_SCHEDULER_LNBITS_URL` and `NOSTR_SCHEDULER_LNBITS_ADMIN_KEY` together before anyone else signs up. The key can be the LNbits invoice key. `NOSTR_SCHEDULER_PRICE_SATS` defaults to 2100. Leave both LNbits variables empty while you check the host yourself. Empty means a new account is active without an invoice.
+5. Start the stack.
+
+```bash
+docker compose --env-file .env.public -f docker-compose.public.yml up -d --build
+```
+
+6. Open `https://<host>/`. Sign in with your master npub. Pay the invoice when LNbits is set. Open Team. Mint a bot token. The page shows the secret once.
+7. In the Grok Bot connector, choose Remote HTTPS. Set the URL to the value Team shows. That value is `https://<host>/mcp` when `NOSTR_SCHEDULER_MCP_CONNECT` is empty. Send the header `Authorization: Bearer <token>`.
+
+`docker-compose.public.yml` sets `NOSTR_SCHEDULER_TENANCY=on`, so `POST /mcp` requires that bearer token. A browser session does not authorize `/mcp`. Leave `NOSTR_SCHEDULER_MCP_REQUIRE_TOKEN` unset here. That variable is for a loopback process that should still require a token.
+
+Leave `NOSTR_SCHEDULER_TENANT_ID` unset. Accounts, the page, and the publisher use `/data`. A bot token reads `/data/tenants/<tenantId>/`. After you save a profile, copy `profiles.yaml` and the criteria file it names into that directory. Read `tenantId` from `GET /api/auth/session`.
+
+`docker-compose.public.yml` sets `NOSTR_SCHEDULER_ALLOW_FILE_SESSION=1` because the container has no OS keychain. The platform key encrypts `profiles.yaml` and `client.json`.
+
+`Caddyfile` is the TLS config. Caddy obtains a certificate for `NOSTR_SCHEDULER_PUBLIC_HOST`. Certificate data stays in the `caddy_certs` volume.
 
 ## Profiles
 
@@ -108,7 +162,7 @@ node src/cli/main.ts disconnect
 
 ## Local UI
 
-`pnpm ui` builds the React app and serves it with the API on `127.0.0.1:4173`. The page talks only to that process. The CLI and the MCP server are unchanged.
+`pnpm ui` builds the React app and serves it with the API on `127.0.0.1:4173`. The page talks only to that process. That process also accepts JSON-RPC POST at `/mcp`. The CLI still speaks MCP on standard input.
 
 The interface uses the shared Nostr theme from `@macro88/theme-nostr` for unbranded components. This app then loads `web/src/theme/brand.css`, which replaces that theme's role colours, radii, and font roles. `data-theme="nostr"` stays so the published theme's structure still applies. The file is an app overlay. It does not republish `@macro88/theme-nostr`. Accent foreground and the accent status foreground stay on the published theme. Atkinson Hyperlegible is self-hosted for interface text and notes. Copyable values, such as a bunker link, use IBM Plex Mono. Light is the default. Dark follows the system, and the header switches `data-scheme` on the document. The font licence is `web/src/theme/fonts/AtkinsonHyperlegible-OFL.txt`. The writing sizes, the 44px kind and date targets, and the footer alignment live in `web/src/theme/layout.css`. On a narrow window the Upcoming column uses the writing column's width, so the heading, the queue link, and the rule stay inside that column while a long note wraps.
 
@@ -194,8 +248,8 @@ These are the v1 defaults. They are also listed in `DEFAULTS.md`.
 - Sign-ahead horizon: 7 days (`NOSTR_SCHEDULER_SIGN_AHEAD_SECONDS`). Signing refuses a `created_at` further ahead than that, and refuses a `created_at` in the past.
 - Relays: each profile has a configured list. Reading that profile's NIP-65 list and merging write relays is optional and off by default. If that fetch fails, the configured list is used alone.
 - Suggesters talk to the app over the local MCP server. The app does not embed a model and does not start a suggester of its own.
-- MCP tools: `list_profiles`, `get_criteria`, `get_thread_context`, `suggest_post`, `list_queue`, `get_team`, `report_status`. There is no signing tool and no publishing tool.
-- HTTP listeners bind `127.0.0.1` only.
+- MCP tools: `list_profiles`, `get_criteria`, `get_thread_context`, `suggest_post`, `list_queue`, `get_team`, `report_status`, `research_scan`. There is no signing tool and no publishing tool. `research_scan` takes a profile id, reads that profile's watch list, and stores outlier hits. A missing watch list returns waiting. It does not approve or sign.
+- HTTP listeners bind `127.0.0.1` only. On a VPS, Caddy accepts 443 and proxies to that bind. See [Hosted](#hosted).
 - A signed event is frozen. To change the text or the time, discard it and sign again.
 - The publisher never sends an event before its `created_at`.
 - An item is marked sent when at least one target relay accepts it. Other relays are retried with backoff until the catch-up window ends. If none accept, the item is failed.
@@ -208,7 +262,19 @@ If a note's text contains `nsec1` anywhere, in any case, the composer will not q
 
 ## MCP
 
-Start `node src/cli/main.ts mcp` and point a local MCP client at that process over standard input. A suggester can list profiles, read criteria and the decision log, read thread context, submit a suggestion, and inspect the queue. It cannot sign or publish.
+Start `node src/cli/main.ts mcp` and point a local MCP client at that process over standard input. Post the same JSON-RPC to `http://127.0.0.1:4173/mcp` when the app is already running. A suggester can list profiles, read criteria and the decision log, read thread context, submit a suggestion, and inspect the queue. It cannot sign or publish.
+
+A Grok Bot on another machine uses Remote HTTPS. Set `NOSTR_SCHEDULER_MCP_CONNECT` to `https://<host>/mcp`, or set `NOSTR_SCHEDULER_PUBLIC_HOST` and leave the connect variable empty. Team then shows `https://<host>/mcp`. The connector sends `Authorization: Bearer <token>`. Mint the token on Team after you sign in. The page shows the secret once, in a field you can copy. The server stores a salted scrypt hash. The VPS steps are in [Hosted](#hosted).
+
+With tenancy off, loopback `POST /mcp` still accepts a call that has no bearer token. That is the OrbStack default. Set `NOSTR_SCHEDULER_MCP_REQUIRE_TOKEN=1` to require a bearer token, including a tunnel to this laptop. A browser session cookie does not authorize `/mcp` when a token is required. With tenancy on, `POST /mcp` always requires a bearer token, and the token selects that account's data directory.
+
+## Lightning signup
+
+Leave `NOSTR_SCHEDULER_LNBITS_URL` and `NOSTR_SCHEDULER_LNBITS_ADMIN_KEY` unset on a laptop. Accounts stay active, and you can mint a bot token.
+
+Set both when a new account must pay before it can mint a bot. The key can be the LNbits invoice key. `NOSTR_SCHEDULER_PRICE_SATS` defaults to 2100.
+
+After sign-in, an unpaid account sees the invoice and **Check payment**. A paid check sets the account active. Checking again stays active. `tools/call` on `/mcp` returns `unpaid` until then. `initialize` and `tools/list` still respond.
 
 `get_team` returns the team contract for one profile. The same document is `GET /api/team?profileId=`. It names four roles, the tools each role may call, and the jobs that stay with you. `report_status` appends one line to that role's card. A repeated line updates the time and does not add a second row. Neither tool approves, signs, or publishes. The Team screen shows the cards. A role that stays on Working with no new line for 15 minutes is marked quiet.
 

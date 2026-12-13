@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -126,6 +126,15 @@ describe("team contract", () => {
     expect(TEAM_ROLES.filter((role) => role.commands.length > 0).map((role) => role.id)).toEqual(["scout"]);
   });
 
+  test("research_scan sits on the scout and the scan command stays there", () => {
+    const scout = TEAM_ROLES.find((role) => role.id === "scout");
+    expect(scout?.tools).toContain("research_scan");
+    expect(TEAM_ROLES.filter((role) => (role.tools as readonly string[]).includes("research_scan")).map((role) => role.id)).toEqual(["scout"]);
+    expect(scout?.commands).toEqual(["node src/cli/main.ts research scan <profileId> --data <dataDir>"]);
+    expect(MCP_TOOL_NAMES).toContain("research_scan");
+    expect(MCP_TOOL_NAMES.some((name) => name.includes("sign") || name.includes("publish"))).toBe(false);
+  });
+
   test("every listed tool is a real MCP tool", () => {
     for (const role of TEAM_ROLES) {
       for (const tool of role.tools) expect(MCP_TOOL_NAMES).toContain(tool);
@@ -211,6 +220,65 @@ describe("team tools", () => {
     team.close();
   });
 
+  test("research_scan waits without a watch list and clears outliers when the list is empty", async () => {
+    const { dir, profile } = dataDir();
+    const store = new WorkStore(join(dir, "app.sqlite"));
+    const research = new ResearchStore(join(dir, "research.sqlite"));
+    const ctx = { profiles: [profile], store, now: () => unixSeconds(now), research, dataDir: dir };
+    const outlier = {
+      kind: "outlier",
+      id: "res_stale01",
+      profileId: "example",
+      authorPubkey: "ab".repeat(32),
+      eventId: "cd".repeat(32),
+      content: "stale note",
+      multiplier: 9,
+      baseline: 1,
+      signals: { replies: 1, reposts: 0, reactions: 0, zaps: 0 },
+      createdAt: now,
+      scannedAt: now,
+    };
+    const brief = {
+      kind: "brief",
+      id: "res_brief01",
+      profileId: "example",
+      title: "Morning brief",
+      summary: "Five notes worth a look.",
+      createdAt: now,
+    };
+    research.insertFixture(outlier);
+    research.insertFixture(brief);
+    expect(await callTool(ctx, "research_scan", { profileId: "example" })).toEqual({
+      status: "waiting",
+      reason: "no watch list",
+    });
+    expect(research.list(profile.id).map((row) => row.id)).toEqual(["res_brief01", "res_stale01"]);
+
+    mkdirSync(join(dir, "watch"), { recursive: true });
+    writeFileSync(join(dir, "watch", "example.txt"), "# none yet\n");
+    expect(await callTool(ctx, "research_scan", { profileId: "example" })).toEqual({
+      status: "done",
+      authors: 0,
+      notes: 0,
+      hits: 0,
+      queries: 0,
+    });
+    expect(research.list(profile.id)).toEqual([brief]);
+
+    const author = createMockSigner(mode);
+    writeFileSync(join(dir, "watch", "example.txt"), `${author.npub}\n`);
+    const quiet = { ...profile, relays: { ...profile.relays, configured: [] } };
+    expect(await callTool({ ...ctx, profiles: [quiet] }, "research_scan", { profileId: "example" })).toEqual({
+      status: "done",
+      authors: 1,
+      notes: 0,
+      hits: 0,
+      queries: 0,
+    });
+    store.close();
+    research.close();
+  });
+
   test("two mcp processes report at once and leave the other data files alone", async () => {
     const { dir } = dataDir();
     new WorkStore(join(dir, "app.sqlite")).close();
@@ -228,6 +296,160 @@ describe("team tools", () => {
     expect(cardOf(view, "scout").log.map((entry) => entry.line).sort()).toEqual([...lines("first"), ...lines("second")].sort());
     files.forEach((name, index) => expect(readFileSync(join(dir, name)).equals(before[index] ?? Buffer.alloc(0)), name).toBe(true));
   }, 30_000);
+});
+
+describe("mcp over http", () => {
+  const mcpUrl = "http://127.0.0.1:4173/mcp";
+  const headers = { host: "127.0.0.1:4173", "content-type": "application/json" };
+
+  function post(app: ReturnType<typeof createApp>["app"], payload: unknown) {
+    return app.request(mcpUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+  }
+
+  test("research_scan over POST /mcp waits when the watch list is missing", async () => {
+    const { dir } = dataDir();
+    const { app, close } = createApp({ dataDir: dir, now: () => unixSeconds(now) });
+    try {
+      const response = await post(app, {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "research_scan", arguments: { profileId: "example" } },
+      });
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { result: { content: { text: string }[] } };
+      expect(JSON.parse(body.result.content[0]?.text ?? "")).toEqual({ status: "waiting", reason: "no watch list" });
+    } finally {
+      close();
+    }
+  });
+
+  test("initialize and get_team answer on POST /mcp without a session", async () => {
+    const { dir } = dataDir();
+    const { app, close } = createApp({ dataDir: dir, now: () => unixSeconds(now) });
+    const controller = new AbortController();
+    const events = await app.request("http://127.0.0.1:4173/api/events", {
+      headers: { host: "127.0.0.1:4173" },
+      signal: controller.signal,
+    });
+    const reader = events.body?.getReader();
+    if (!reader) throw new Error("no event stream");
+    const seen = { value: "" };
+    const decoder = new TextDecoder();
+    const readUntil = async (needle: string) => {
+      const deadline = Date.now() + 2000;
+      while (!seen.value.includes(needle)) {
+        if (Date.now() > deadline) throw new Error(`missing ${needle} in ${seen.value}`);
+        const next = await reader.read();
+        if (next.done) throw new Error(`event stream closed before ${needle}`);
+        seen.value += decoder.decode(next.value, { stream: true });
+      }
+    };
+    try {
+      await readUntil("ready");
+      const init = await post(app, { jsonrpc: "2.0", id: 1, method: "initialize" });
+      expect(init.status).toBe(200);
+      expect(await init.json()).toMatchObject({
+        jsonrpc: "2.0",
+        id: 1,
+        result: { protocolVersion: "2024-11-05", capabilities: { tools: {} }, serverInfo: { name: "nostr-scheduler", version: "0.1.0" } },
+      });
+      const called = await post(app, {
+        jsonrpc: "2.0",
+        id: 2,
+        method: "tools/call",
+        params: { name: "get_team", arguments: { profileId: "example" } },
+      });
+      expect(called.status).toBe(200);
+      const body = (await called.json()) as { jsonrpc: string; id: number; result: { content: { type: string; text: string }[] } };
+      expect(body.jsonrpc).toBe("2.0");
+      expect(body.id).toBe(2);
+      const view = JSON.parse(body.result.content[0]?.text ?? "") as TeamView;
+      expect(view.profileId).toBe("example");
+      expect(view.suggesterId).toBe("example-suggester");
+      expect(view.connect).toMatch(/^node \/.+\/src\/cli\/main\.ts mcp --data \//);
+      expect(view.cards.map((card) => card.role.id)).toEqual(["director", "scout", "writer", "editor"]);
+      await readUntil("changed");
+      const note = await post(app, { jsonrpc: "2.0", method: "initialize" });
+      expect(note.status).toBe(202);
+      expect(await note.text()).toBe("");
+      const bad = await app.request(mcpUrl, { method: "POST", headers, body: "{not json" });
+      expect(bad.status).toBe(400);
+      expect(await bad.json()).toEqual({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } });
+      const missing = await post(app, { jsonrpc: "2.0", id: "nope", method: "nope" });
+      expect(missing.status).toBe(200);
+      expect(await missing.json()).toEqual({ jsonrpc: "2.0", id: "nope", error: { code: -32000, message: "unknown method nope" } });
+      const foreign = await app.request("http://evil.example/mcp", {
+        method: "POST",
+        headers: { host: "evil.example", "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize" }),
+      });
+      expect(foreign.status).toBe(403);
+    } finally {
+      controller.abort();
+      await reader.cancel();
+      close();
+    }
+  });
+
+  test("NOSTR_SCHEDULER_PUBLIC_HOST sets the connect URL when MCP_CONNECT is unset", () => {
+    const previousConnect = process.env.NOSTR_SCHEDULER_MCP_CONNECT;
+    const previousHost = process.env.NOSTR_SCHEDULER_PUBLIC_HOST;
+    const { dir, profile } = dataDir();
+    delete process.env.NOSTR_SCHEDULER_MCP_CONNECT;
+    process.env.NOSTR_SCHEDULER_PUBLIC_HOST = "scheduler.example.com";
+    try {
+      const store = new TeamStore(dir);
+      try {
+        expect(store.view(profile, unixSeconds(now)).connect).toBe("https://scheduler.example.com/mcp");
+      } finally {
+        store.close();
+      }
+      process.env.NOSTR_SCHEDULER_MCP_CONNECT = "https://override.example/mcp";
+      const override = new TeamStore(dir);
+      try {
+        expect(override.view(profile, unixSeconds(now)).connect).toBe("https://override.example/mcp");
+      } finally {
+        override.close();
+      }
+    } finally {
+      if (previousConnect === undefined) delete process.env.NOSTR_SCHEDULER_MCP_CONNECT;
+      else process.env.NOSTR_SCHEDULER_MCP_CONNECT = previousConnect;
+      if (previousHost === undefined) delete process.env.NOSTR_SCHEDULER_PUBLIC_HOST;
+      else process.env.NOSTR_SCHEDULER_PUBLIC_HOST = previousHost;
+    }
+  });
+
+  test("NOSTR_SCHEDULER_MCP_CONNECT replaces the stdio command when it is set", () => {
+    const previous = process.env.NOSTR_SCHEDULER_MCP_CONNECT;
+    const { dir, profile } = dataDir();
+    const restore = () => {
+      if (previous === undefined) delete process.env.NOSTR_SCHEDULER_MCP_CONNECT;
+      else process.env.NOSTR_SCHEDULER_MCP_CONNECT = previous;
+    };
+    try {
+      process.env.NOSTR_SCHEDULER_MCP_CONNECT = "  http://127.0.0.1:4173/mcp  ";
+      const store = new TeamStore(dir);
+      try {
+        expect(store.view(profile, unixSeconds(now)).connect).toBe("http://127.0.0.1:4173/mcp");
+      } finally {
+        store.close();
+      }
+      process.env.NOSTR_SCHEDULER_MCP_CONNECT = "   ";
+      const blank = new TeamStore(dir);
+      try {
+        expect(blank.view(profile, unixSeconds(now)).connect).toMatch(/^node \/.+\/src\/cli\/main\.ts mcp --data \//);
+      } finally {
+        blank.close();
+      }
+    } finally {
+      restore();
+    }
+  });
 });
 
 describe("team route", () => {

@@ -1,6 +1,9 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Profile } from "./api";
+import { loadAuthSession, LoginPanel } from "./login";
+import { ProfileLinks, type ProfileLinkList } from "./link-profile";
+import { Paywall, type BillingState } from "./paywall";
 import { readShortcutsEnabled, singleKeyActive, writeShortcutsEnabled } from "./keys";
 import { shortNpub } from "./npub";
 import { Board } from "./screens/Board";
@@ -19,22 +22,52 @@ import { Sign } from "./screens/Sign";
 import { Team } from "./screens/Team";
 import { useTheme } from "./theme/mode";
 import { Toaster } from "./toasts";
-
-const views = ["inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance", "lookup", "dashboard", "team"] as const;
-type View = (typeof views)[number];
-const primaryViews = ["dashboard", "inbox", "compose", "board", "sign"] as const satisfies readonly View[];
-const moreViews = ["calendar", "log", "outliers", "research", "performance", "lookup", "team"] as const satisfies readonly View[];
+import { GuidedTour } from "./GuidedTour";
+import {
+  TOUR_STEPS,
+  activeStep,
+  readTourRecord,
+  reduceTour,
+  tourRecordFromState,
+  tourStateFromRecord,
+  writeTourRecord,
+  type TourCommand,
+  type TourState,
+} from "./tour";
+import { moreViews, primaryViews, views, type View } from "./views";
 
 export function App() {
   const queryClient = useQueryClient();
   const theme = useTheme();
-  const profiles = useQuery({ queryKey: ["profiles"], queryFn: () => api<Profile[]>("/api/profiles") });
+  const auth = useQuery({ queryKey: ["auth"], queryFn: loadAuthSession });
+  const mustLogin = auth.data?.required === true && auth.data.authenticated === false;
+  const signedIn = auth.data?.authenticated === true;
+  const billing = useQuery({
+    queryKey: ["billing"],
+    queryFn: () => api<BillingState>("/api/billing"),
+    enabled: signedIn,
+    retry: false,
+  });
+  const profiles = useQuery({
+    queryKey: ["profiles"],
+    queryFn: () => api<Profile[]>("/api/profiles"),
+    enabled: Boolean(auth.data) && !mustLogin && (!signedIn || billing.data?.status === "active"),
+  });
+  const links = useQuery({
+    queryKey: ["profile-links"],
+    queryFn: () => api<ProfileLinkList>("/api/profiles/links"),
+    enabled: signedIn && billing.data?.status === "active",
+    retry: false,
+  });
   const [profileId, setProfileId] = useState("");
   const [view, setView] = useState<View>("dashboard");
   const [shortcuts, setShortcuts] = useState(() => readShortcutsEnabled(typeof localStorage === "undefined" ? null : localStorage));
   const [menuOpen, setMenuOpen] = useState(false);
   const [manage, setManage] = useState(false);
   const [repair, setRepair] = useState(false);
+  const [tour, setTour] = useState<TourState>(() =>
+    tourStateFromRecord(readTourRecord(typeof localStorage === "undefined" ? null : localStorage), TOUR_STEPS),
+  );
   const profileButton = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const firstView = useRef(true);
@@ -61,10 +94,15 @@ export function App() {
     if (index < 0 || index > 8) return title;
     return `${title} ${index + 1}`;
   };
-  const openView = (name: View) => {
+  const openView = useCallback((name: View) => {
     setManage(false);
     setView(name);
-  };
+  }, []);
+  const dispatchTour = useCallback((command: TourCommand) => {
+    if (command === "start" || command === "skip") setMenuOpen(false);
+    setTour((current) => reduceTour(current, command, TOUR_STEPS));
+  }, []);
+  const tourStep = activeStep(tour, TOUR_STEPS);
 
   useEffect(() => {
     if (!profileId && profiles.data?.[0]) setProfileId(profiles.data[0].id);
@@ -75,11 +113,13 @@ export function App() {
       firstView.current = false;
       return;
     }
+    if (tour.status === "active") return;
     document.getElementById("section-title")?.focus();
-  }, [view]);
+  }, [view, tour.status]);
 
   useEffect(() => {
     if (returnFocus === 0) return;
+    if (tour.status === "pending" || tour.status === "active") return;
     const outer = window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         const editor = focusNote.current ? document.querySelector<HTMLElement>("[data-testid='note-text']") : null;
@@ -94,7 +134,7 @@ export function App() {
     });
     return () => window.cancelAnimationFrame(outer);
     // Retry when Compose mounts after first-run profile save (profiles query settles).
-  }, [returnFocus, selected?.id, view, manage, repair]);
+  }, [returnFocus, selected?.id, view, manage, repair, tour.status]);
 
   useEffect(() => {
     const source = new EventSource("/api/events");
@@ -106,14 +146,14 @@ export function App() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (menuOpen) return;
+      if (menuOpen || billing.data?.status === "unpaid" || tour.status === "active") return;
       if (!singleKeyActive(shortcuts, event.target)) return;
       const choice = views[Number(event.key) - 1];
       if (choice) openView(choice);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [menuOpen, shortcuts]);
+  }, [billing.data?.status, menuOpen, openView, shortcuts, tour.status]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -157,6 +197,120 @@ export function App() {
   }, [menuOpen]);
 
   const ready = Boolean(profiles.data && profiles.data.length > 0);
+  const billingClear = !signedIn || billing.data?.status === "active";
+  const tourHostReady =
+    Boolean(auth.data) &&
+    !auth.isError &&
+    !mustLogin &&
+    billingClear &&
+    !(signedIn && billing.isPending) &&
+    !(signedIn && billing.isError) &&
+    !(signedIn && billing.data?.status === "active" && links.isLoading) &&
+    billing.data?.status !== "unpaid" &&
+    ready &&
+    !repair;
+
+  useEffect(() => {
+    if (typeof localStorage === "undefined") return;
+    writeTourRecord(localStorage, tourRecordFromState(tour, TOUR_STEPS));
+  }, [tour]);
+
+  useEffect(() => {
+    if (!tourHostReady || tour.status !== "pending") return;
+    let timeout = 0;
+    const frame = window.requestAnimationFrame(() => {
+      timeout = window.setTimeout(() => {
+        setTour((current) => (current.status === "pending" ? reduceTour(current, "start", TOUR_STEPS) : current));
+      }, 0);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timeout);
+    };
+  }, [tour.status, tourHostReady]);
+
+  useEffect(() => {
+    if (!tourStep) return;
+    if (tourStep.view) openView(tourStep.view);
+    setManage(tourStep.manage === true);
+  }, [openView, tourStep, view]);
+
+  if (!auth.data || auth.isError) {
+    return (
+      <>
+        <Toaster />
+        <header>
+          <div className="brand-nav">
+            <span className="wordmark">Scheduler</span>
+          </div>
+        </header>
+        <main>
+          {auth.isError ? <p role="alert">Could not read the session.</p> : <p className="sr">Loading profiles</p>}
+        </main>
+      </>
+    );
+  }
+  if (mustLogin) {
+    return (
+      <>
+        <Toaster />
+        <LoginPanel mock={auth.data.mock} onSigned={() => void queryClient.invalidateQueries({ queryKey: ["auth"] })} />
+      </>
+    );
+  }
+  if (signedIn && billing.isPending) {
+    return (
+      <>
+        <Toaster />
+        <header>
+          <div className="brand-nav">
+            <span className="wordmark">Scheduler</span>
+          </div>
+        </header>
+        <main>
+          <p className="sr">Loading account</p>
+        </main>
+      </>
+    );
+  }
+  if (signedIn && billing.isError) {
+    return (
+      <>
+        <Toaster />
+        <header>
+          <div className="brand-nav">
+            <span className="wordmark">Scheduler</span>
+          </div>
+        </header>
+        <main>
+          <p role="alert">Could not read billing.</p>
+        </main>
+      </>
+    );
+  }
+  if (signedIn && billing.data?.status === "active" && links.isLoading) {
+    return (
+      <>
+        <Toaster />
+        <header>
+          <div className="brand-nav">
+            <span className="wordmark">Scheduler</span>
+          </div>
+        </header>
+        <main>
+          <p className="sr">Loading profiles</p>
+        </main>
+      </>
+    );
+  }
+  if (signedIn && billing.data?.status === "unpaid") {
+    return (
+      <>
+        <Toaster />
+        <Paywall onActive={() => void queryClient.invalidateQueries({ queryKey: ["billing"] })} />
+      </>
+    );
+  }
   if (profiles.isPending && !profiles.data) {
     return (
       <>
@@ -178,7 +332,7 @@ export function App() {
       <Toaster />
       <header>
         <div className="brand-row">
-          <span className="wordmark">Scheduler</span>
+          <span className="wordmark" data-tour="welcome">Scheduler</span>
           {ready && !repair ? (
           <div className="header-tools">
           <button
@@ -186,6 +340,7 @@ export function App() {
             type="button"
             className="profile"
             data-testid="profile"
+            data-tour="profile"
             aria-haspopup="dialog"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen((current) => !current)}
@@ -217,8 +372,20 @@ export function App() {
                   </button>
                 ))}
               </div>
+              {links.data?.enforced ? (
+                <ProfileLinks
+                  links={links.data.links}
+                  onChanged={() => {
+                    void queryClient.invalidateQueries({ queryKey: ["profile-links"] });
+                    void queryClient.invalidateQueries({ queryKey: ["profiles"] });
+                  }}
+                />
+              ) : null}
               <button type="button" data-testid="manage-profiles" onClick={() => { setManage(true); setMenuOpen(false); }}>
                 Manage profiles
+              </button>
+              <button type="button" data-testid="take-tour" onClick={() => dispatchTour("start")}>
+                Take the tour
               </button>
               <p className="menu-label" id="theme-label">Theme</p>
               <div role="radiogroup" aria-labelledby="theme-label">
@@ -261,6 +428,7 @@ export function App() {
                 key={name}
                 type="button"
                 data-testid={`nav-${name}`}
+                data-tour={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
                 aria-label={sectionLabel(name)}
                 onClick={() => openView(name)}
@@ -269,12 +437,13 @@ export function App() {
               </button>
             ))}
           </div>
-          <div className="nav-secondary" aria-label="More sections">
+          <div className="nav-secondary" aria-label="More sections" data-tour="nav-more">
             {moreViews.map((name) => (
               <button
                 key={name}
                 type="button"
                 data-testid={`nav-${name}`}
+                data-tour={`nav-${name}`}
                 aria-current={view === name ? "page" : undefined}
                 aria-label={sectionLabel(name)}
                 onClick={() => openView(name)}
@@ -286,7 +455,15 @@ export function App() {
         </nav>
         ) : null}
       </header>
-      <main>
+      {tourHostReady ? (
+        <GuidedTour
+          state={tour}
+          onBack={() => dispatchTour("back")}
+          onNext={() => dispatchTour("next")}
+          onSkip={() => dispatchTour("skip")}
+        />
+      ) : null}
+      <main inert={tourHostReady && tour.status === "active"}>
         {repair && selected ? (
           <FirstRun
             profile={selected}
@@ -302,6 +479,7 @@ export function App() {
         ) : null}
         {!ready ? (
           <FirstRun
+            initialNpub={links.data?.enforced && auth.data?.authenticated ? auth.data.npub : undefined}
             onSaved={(id) => {
               setProfileId(id);
               setView("compose");

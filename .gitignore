@@ -10,3 +10,5 @@ artifacts/
 *.sqlite-journal
 *.tsbuildinfo
 .DS_Store
+.env
+.env.public

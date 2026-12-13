@@ -1,6 +1,6 @@
 import { hexPubkey, type HexPubkey, type RelayUrl, type UnixSeconds } from "../domain/brand.ts";
-import { assertSamePayload, parseSignedEvent } from "../domain/event.ts";
-import type { SignedEvent, Signer, UnsignedEvent } from "../domain/types.ts";
+import { assertSamePayload, canonicalPayload, parseRawEvent, parseSignedEvent } from "../domain/event.ts";
+import type { EventTag, SignedEvent, Signer, UnsignedEvent } from "../domain/types.ts";
 import {
   awaitNostrConnect,
   bunkerRequest,
@@ -10,7 +10,16 @@ import {
 } from "./nip46-session.ts";
 import { bytesToHex, randomBytes } from "@noble/hashes/utils.js";
 
-export const SIGN_EVENT_PERMISSION = "sign_event:1";
+export const SIGN_EVENT_PERMISSION = "sign_event:1,sign_event:27235";
+
+export class BunkerPubkeyMismatch extends Error {
+  readonly code = "bunker_mismatch" as const;
+
+  constructor() {
+    super("bunker pubkey does not match the profile");
+    this.name = "BunkerPubkeyMismatch";
+  }
+}
 
 export function connectParams(secret: string | null): readonly [string, string, string] {
   return ["", secret ?? "", SIGN_EVENT_PERMISSION];
@@ -87,13 +96,15 @@ export function createNip46Signer(args: {
   };
 }
 
-export async function connectBunker(args: {
+type BunkerSession = {
   bunkerUri: string;
   userPubkey: HexPubkey;
   sessionDir: string;
   now: () => UnixSeconds;
   session?: SessionLoadOptions;
-}): Promise<Signer> {
+};
+
+async function openBunker(args: BunkerSession): Promise<Nip46Caller> {
   const parts = parseBunkerUri(args.bunkerUri);
   const session: Session = loadOrCreateSession(args.sessionDir, args.session);
   const call: Nip46Caller = (method, params) =>
@@ -108,8 +119,36 @@ export async function connectBunker(args: {
   const ack = await call("connect", connectParams(parts.secret));
   if (ack !== "ack") throw new Error("bunker did not acknowledge the connection");
   const pubkey = await call("get_public_key", []);
-  if (pubkey !== args.userPubkey) throw new Error("bunker pubkey does not match the profile");
+  if (pubkey !== args.userPubkey) throw new BunkerPubkeyMismatch();
+  return call;
+}
+
+export async function connectBunker(args: BunkerSession): Promise<Signer> {
+  const call = await openBunker(args);
   return createNip46Signer({ userPubkey: args.userPubkey, call });
+}
+
+export type BunkerUnsigned = {
+  readonly pubkey: string;
+  readonly created_at: number;
+  readonly kind: number;
+  readonly tags: readonly EventTag[];
+  readonly content: string;
+};
+
+export async function signWithBunker(args: BunkerSession & { event: BunkerUnsigned }): Promise<string> {
+  const call = await openBunker(args);
+  const result = await call("sign_event", [JSON.stringify(args.event)]);
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(result);
+  } catch {
+    throw new Error("bunker returned a result that is not JSON");
+  }
+  const signed = parseRawEvent(parsed);
+  if (signed.pubkey !== args.userPubkey) throw new BunkerPubkeyMismatch();
+  if (canonicalPayload(signed) !== canonicalPayload(args.event)) throw new Error("bunker signed a different event");
+  return signed.sig;
 }
 
 export async function pairFromNostrConnect(args: {
@@ -139,6 +178,6 @@ export async function pairFromNostrConnect(args: {
       createdAt: args.now(),
     });
   const pubkey = await call("get_public_key", []);
-  if (pubkey !== args.userPubkey) throw new Error("bunker pubkey does not match the profile");
+  if (pubkey !== args.userPubkey) throw new BunkerPubkeyMismatch();
   return { signer: createNip46Signer({ userPubkey: args.userPubkey, call }), bunkerUri };
 }

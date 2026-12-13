@@ -32,8 +32,8 @@ export const TEAM_ROLES = [
   {
     id: "scout",
     title: "Scout",
-    job: "Run the research scan for this profile. Report the summary line the scan prints. Report waiting when the scan prints that there is no watch list. Do not pass hits to the writer.",
-    tools: ["get_team", "report_status"],
+    job: "Call research_scan for this profile. Report the done summary of authors, notes, hits, and queries. Report waiting when the result says there is no watch list. Do not pass hits to the writer.",
+    tools: ["get_team", "research_scan", "report_status"],
     commands: ["node src/cli/main.ts research scan <profileId> --data <dataDir>"],
     handsTo: "the operator, on Outliers",
   },
@@ -83,7 +83,7 @@ export type TeamView = {
 };
 
 const TEAM_STEPS = [
-  "Add the MCP server with the connect command.",
+  "Add the MCP server with the connect field. Remote HTTPS sends Authorization: Bearer and a bot token.",
   "Run the director. The director starts one worker for each other role.",
   "Give each worker only the tools and commands on its card.",
   `Each worker calls report_status with this profileId and suggesterId, its role id, a state, and one line of at most ${TEAM_LINE_MAX} characters.`,
@@ -93,7 +93,7 @@ const TEAM_STEPS = [
 const TEAM_RULES = [
   "No role approves, edits, rejects, discards, signs, queues, or sends. The CLI commands approve, reject, edit, sign, publish, and disconnect belong to the operator.",
   "No role asks for, reads, or stores an account private key.",
-  "No role calls an HTTP route other than GET /api/team.",
+  "No role calls any /api route except GET /api/team.",
   "No role edits a file in the data directory.",
   "An outlier or a brief is not a post. Only the operator remixes one.",
 ];

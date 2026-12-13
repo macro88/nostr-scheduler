@@ -57,6 +57,44 @@ async function authed(app: ReturnType<typeof createApp>["app"]) {
 }
 
 describe("local api", () => {
+  test("accepts the configured public host over https and rejects any other host", async () => {
+    const previous = process.env.NOSTR_SCHEDULER_PUBLIC_HOST;
+    process.env.NOSTR_SCHEDULER_PUBLIC_HOST = "scheduler.example.com";
+    const dir = tempDir();
+    const { app, close } = createApp({ dataDir: dir });
+    try {
+      const ok = await app.request("https://scheduler.example.com/api/profiles", {
+        headers: { host: "Scheduler.Example.com", origin: "https://scheduler.example.com" },
+      });
+      expect(ok.status).toBe(200);
+      const withPort = await app.request("https://scheduler.example.com/api/profiles", {
+        headers: { host: "scheduler.example.com:443" },
+      });
+      expect(withPort.status).toBe(200);
+      const session = await app.request("https://scheduler.example.com/api/session", {
+        headers: { host: "scheduler.example.com" },
+      });
+      expect(session.headers.get("set-cookie") ?? "").toMatch(/Secure/i);
+      const clear = await app.request("https://scheduler.example.com/api/profiles", {
+        headers: { host: "scheduler.example.com", origin: "http://scheduler.example.com" },
+      });
+      expect(clear.status).toBe(403);
+      const foreign = await app.request("https://evil.example/api/profiles", { headers: { host: "evil.example" } });
+      expect(foreign.status).toBe(403);
+      const suffix = await app.request("https://scheduler.example.com.evil/api/profiles", {
+        headers: { host: "scheduler.example.com.evil" },
+      });
+      expect(suffix.status).toBe(403);
+      const loopback = await app.request("http://127.0.0.1:4173/api/session", { headers: { host: "127.0.0.1:4173" } });
+      expect(loopback.status).toBe(200);
+      expect(loopback.headers.get("set-cookie") ?? "").not.toMatch(/Secure/i);
+    } finally {
+      close();
+      if (previous === undefined) delete process.env.NOSTR_SCHEDULER_PUBLIC_HOST;
+      else process.env.NOSTR_SCHEDULER_PUBLIC_HOST = previous;
+    }
+  });
+
   test("rejects a foreign host and a missing session token", async () => {
     const dir = tempDir();
     const { app, close } = createApp({ dataDir: dir });

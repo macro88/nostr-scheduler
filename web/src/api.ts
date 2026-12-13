@@ -86,6 +86,10 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body;
 }
 
+export function setToken(next: string): void {
+  token = next;
+}
+
 export function resetToken(): void {
   token = "";
 }

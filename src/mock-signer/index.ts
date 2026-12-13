@@ -6,7 +6,9 @@ import { npubFromPubkey } from "../domain/bech32.ts";
 import { canonicalId, parseRawEvent, parseSignedEvent, type RawEvent } from "../domain/event.ts";
 import { runtimeMode } from "../mode.ts";
 import type { EventTag, Npub, SignedEvent, Signer, UnsignedEvent } from "../domain/types.ts";
+import { LOGIN_KIND } from "../auth/challenge.ts";
 import { createSession, decryptPayload, encryptPayload, signKind24133 } from "../signers/nip46-session.ts";
+import { SIGN_EVENT_PERMISSION } from "../signers/nip46.ts";
 
 export function createMockSigner(
   env: NodeJS.ProcessEnv = process.env,
@@ -95,13 +97,39 @@ export async function startMockBunker(
         const provided = params[1] ?? "";
         const perms = params[2] ?? "";
         permissions.push(perms);
-        if (provided !== connection || perms !== "sign_event:1" || /encrypt|decrypt/.test(perms)) return;
+        if (provided !== connection || perms !== SIGN_EVENT_PERMISSION || /encrypt|decrypt/.test(perms)) return;
         result = "ack";
       } else if (body.method === "get_public_key") {
         result = user.pubkey;
       } else if (body.method === "sign_event") {
-        const unsigned = JSON.parse(params[0] ?? "{}") as UnsignedEvent;
-        result = JSON.stringify(await user.signEvent({ ...unsigned, pubkey: user.pubkey }));
+        const unsigned = JSON.parse(params[0] ?? "{}") as {
+          kind?: number;
+          created_at?: number;
+          tags?: EventTag[];
+          content?: string;
+        };
+        if (unsigned.kind === LOGIN_KIND) {
+          result = JSON.stringify(
+            user.signFixture({
+              kind: LOGIN_KIND,
+              created_at: unixSeconds(unsigned.created_at ?? 0),
+              tags: unsigned.tags ?? [],
+              content: unsigned.content ?? "",
+            }),
+          );
+        } else if (unsigned.kind === 1) {
+          result = JSON.stringify(
+            await user.signEvent({
+              kind: 1,
+              pubkey: user.pubkey,
+              created_at: unixSeconds(unsigned.created_at ?? 0),
+              tags: unsigned.tags ?? [],
+              content: unsigned.content ?? "",
+            }),
+          );
+        } else {
+          return;
+        }
       } else {
         return;
       }

@@ -1,0 +1,44 @@
+# VPS stack. The app process still binds 127.0.0.1:4173.
+# Caddy listens on 80 and 443. Do not publish 4173.
+# Copy .env.public.example to .env.public and pass --env-file .env.public.
+# Do not put secret values in this file.
+
+services:
+  nostr-scheduler:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    environment:
+      NOSTR_SCHEDULER_DATA: /data
+      NOSTR_SCHEDULER_ALLOW_FILE_SESSION: "1"
+      NOSTR_SCHEDULER_PUBLISH_WATCH: "1"
+      # Tenancy on requires Authorization: Bearer on POST /mcp.
+      # NOSTR_SCHEDULER_MCP_REQUIRE_TOKEN is left unset. It is the loopback switch.
+      # Leave NOSTR_SCHEDULER_TENANT_ID unset. Bot files live under /data/tenants/<id>/.
+      NOSTR_SCHEDULER_TENANCY: "on"
+      NOSTR_SCHEDULER_PUBLIC_HOST: ${NOSTR_SCHEDULER_PUBLIC_HOST:?set NOSTR_SCHEDULER_PUBLIC_HOST}
+      NOSTR_SCHEDULER_KEK: ${NOSTR_SCHEDULER_KEK:?set NOSTR_SCHEDULER_KEK}
+      NOSTR_SCHEDULER_LNBITS_URL: ${NOSTR_SCHEDULER_LNBITS_URL:-}
+      NOSTR_SCHEDULER_LNBITS_ADMIN_KEY: ${NOSTR_SCHEDULER_LNBITS_ADMIN_KEY:-}
+      NOSTR_SCHEDULER_PRICE_SATS: ${NOSTR_SCHEDULER_PRICE_SATS:-2100}
+      NOSTR_SCHEDULER_MCP_CONNECT: ${NOSTR_SCHEDULER_MCP_CONNECT:-}
+      PORT: "4173"
+
+  caddy:
+    image: caddy:2
+    network_mode: host
+    restart: unless-stopped
+    depends_on:
+      - nostr-scheduler
+    environment:
+      NOSTR_SCHEDULER_PUBLIC_HOST: ${NOSTR_SCHEDULER_PUBLIC_HOST:?set NOSTR_SCHEDULER_PUBLIC_HOST}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_certs:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_certs:
+  caddy_config:

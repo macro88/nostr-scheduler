@@ -95,3 +95,40 @@ export const bunkerSchema = z.object({
 export const profileActionSchema = z.object({
   profileId: z.string().min(1),
 });
+
+export const authChallengeSchema = z.object({
+  npub: z.string().min(1),
+});
+
+export const authEventSchema = z.object({
+  id: z.string().min(1),
+  pubkey: z.string().min(1),
+  created_at: z.number().int().nonnegative(),
+  kind: z.number().int(),
+  tags: z.array(z.array(z.string()).min(1)),
+  content: z.string(),
+  sig: z.string().min(1),
+});
+
+export const authVerifySchema = z.union([
+  z.object({
+    npub: z.string().min(1),
+    challengeId: z.string().min(1),
+    event: authEventSchema,
+  }),
+  z.object({
+    npub: z.string().min(1),
+    challengeId: z.string().min(1),
+    signature: z.string().min(1),
+  }),
+]);
+
+export const authVerifyBunkerSchema = z.object({
+  npub: z.string().min(1),
+  challengeId: z.string().min(1),
+  bunkerUri: z.string().trim().min(1).optional(),
+});
+
+export const botLabelSchema = z.object({
+  label: z.string().trim().min(1).max(64),
+});

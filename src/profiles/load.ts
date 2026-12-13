@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { parse } from "yaml";
+import { openFileText } from "../crypto/envelope.ts";
 import { pubkeyFromNpub } from "../domain/bech32.ts";
 import {
   hexPubkey,
@@ -87,9 +88,9 @@ function profileOf(value: unknown, dir: string, mode: RuntimeMode): Profile {
 }
 
 export function loadProfiles(path: string, env: NodeJS.ProcessEnv = process.env): Profile[] {
-  const raw = parse(readFileSync(path, "utf8"));
+  const dir = dirname(resolve(path));
+  const raw = parse(openFileText(readFileSync(path, "utf8"), dir, env));
   if (!isRecord(raw) || !Array.isArray(raw.profiles)) throw new InputError("profiles", "expected a list");
-  const dir = resolve(path, "..");
   const mode = runtimeMode(env);
   const profiles = raw.profiles.map((item) => profileOf(item, dir, mode));
   const ids = new Set<ProfileId>();

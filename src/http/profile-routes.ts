@@ -18,7 +18,14 @@ type Deps = {
   store: WorkStore;
   now: () => UnixSeconds;
   notify: () => void;
+  allowProfileNpub: (c: Context, npub: string) => void;
 };
+
+function npubField(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null || !("npub" in body)) return undefined;
+  const value = (body as { npub?: unknown }).npub;
+  return typeof value === "string" ? value : undefined;
+}
 
 async function readJson(c: Context): Promise<unknown> {
   const raw = await c.req.text();
@@ -90,6 +97,8 @@ export function mountProfileRoutes(app: Hono, deps: Deps): void {
 
   app.post("/api/profiles", async (c) => {
     const body = await readJson(c);
+    const rawNpub = npubField(body);
+    if (rawNpub) deps.allowProfileNpub(c, rawNpub);
     const id = createProfileRecord(deps.profilesPath, deps.dataDir, body);
     deps.notify();
     const created = deps.profile(id);
@@ -100,6 +109,8 @@ export function mountProfileRoutes(app: Hono, deps: Deps): void {
     const id = c.req.param("id");
     deps.profile(id);
     const body = await readJson(c);
+    const rawNpub = npubField(body);
+    if (rawNpub) deps.allowProfileNpub(c, rawNpub);
     updateProfileRecord(deps.profilesPath, deps.dataDir, id, body);
     deps.notify();
     const next = deps.profile(id);

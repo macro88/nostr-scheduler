@@ -14,7 +14,7 @@ describe("nostrconnect pairing helpers", () => {
     expect(uri.startsWith("nostrconnect://")).toBe(true);
     const parsed = new URL(uri);
     expect(parsed.searchParams.get("secret")).toBe(secret);
-    expect(parsed.searchParams.get("perms")).toBe("sign_event:1");
+    expect(parsed.searchParams.get("perms")).toBe("sign_event:1,sign_event:27235");
     expect(parsed.searchParams.get("relay")).toBe("ws://127.0.0.1:7777");
   });
 

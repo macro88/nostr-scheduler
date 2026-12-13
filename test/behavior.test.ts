@@ -260,7 +260,7 @@ describe("nip46", () => {
       const signed = await signer.signEvent(unsigned);
       expect(signed.content).toBe("remote");
       expect(signed.pubkey).toBe(bunker.pubkey);
-      expect(bunker.permissions).toEqual(["sign_event:1"]);
+      expect(bunker.permissions).toEqual(["sign_event:1,sign_event:27235"]);
       expect(connectParams("token").join(" ")).not.toMatch(/encrypt|decrypt/);
     } finally {
       bunker.close();
@@ -441,8 +441,9 @@ describe("publisher", () => {
 });
 
 describe("mcp", () => {
-  test("exposes only the seven tools and can suggest without publishing", async () => {
+  test("lists the tools, including research_scan, and can suggest without publishing", async () => {
     expect(mcpToolNames()).toEqual([...MCP_TOOL_NAMES]);
+    expect(mcpToolNames()).toContain("research_scan");
     expect(mcpToolNames().some((name) => name.includes("sign") || name.includes("publish"))).toBe(false);
     const dir = tempDir();
     const signer = createMockSigner();

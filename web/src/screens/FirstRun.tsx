@@ -39,11 +39,22 @@ function signerStatus(kind: SignerKind): string {
   return "No option is selected yet.";
 }
 
-export function FirstRun({ profile, onSaved, onExit }: { profile?: Profile; onSaved: (id: string) => void; onExit?: () => void }) {
+export function FirstRun({
+  profile,
+  onSaved,
+  onExit,
+  initialNpub,
+}: {
+  profile?: Profile;
+  onSaved: (id: string) => void;
+  onExit?: () => void;
+  initialNpub?: string;
+}) {
+  const seeded = profile?.npub ?? initialNpub ?? "";
   const [step, setStep] = useState(0);
   const [label, setLabel] = useState(profile?.label ?? "");
-  const [npub, setNpub] = useState(profile?.npub ?? "");
-  const [npubOpen, setNpubOpen] = useState(!profile?.npub);
+  const [npub, setNpub] = useState(seeded);
+  const [npubOpen, setNpubOpen] = useState(seeded === "");
   const [kind, setKind] = useState<SignerKind>(
     profile?.signer.kind === "nip07" || profile?.signer.kind === "nip46" || profile?.signer.kind === "nip55" ? profile.signer.kind : "",
   );

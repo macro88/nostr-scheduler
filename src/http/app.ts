@@ -1,23 +1,49 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { serveStatic } from "@hono/node-server/serve-static";
+import type { Context } from "hono";
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
-import { InputError, researchId, suggestionId } from "../domain/brand.ts";
+import { localTenant, mcpRequiresBearer, readBearer } from "../accounts/bots.ts";
+import { AccountStore, ProfileLinkTaken, type ChallengeRow, type ProfileLink } from "../accounts/store.ts";
+import { defaultBilling, type BillingSetup } from "../billing/config.ts";
+import { billingView, issueInvoice, settlePayment } from "../billing/service.ts";
+import { openingBillingStatus } from "../billing/types.ts";
+import {
+  AUTH_METHOD,
+  authChallengeId,
+  authEventFrom,
+  authProofEvent,
+  challengeExpired,
+  decodeNostrAuthorization,
+  proofPath,
+  readMasterNpub,
+  readRequestHost,
+  rejectAuthProof,
+  type AuthProofSubmission,
+  type ChallengePurpose,
+} from "../auth/challenge.ts";
+import { npubFromPubkey, pubkeyFromNpub } from "../domain/bech32.ts";
+import { hexPubkey, InputError, researchId, signature, suggestionId, unixSeconds, type HexPubkey, type Npub } from "../domain/brand.ts";
 import { parseDraft } from "../domain/draft.ts";
 import { signAheadSeconds } from "../domain/defaults.ts";
 import { assertValueHasNoPrivateKey, containsPrivateKey, PrivateKeyInContentError } from "../domain/private-key.ts";
 import { systemNow } from "../signers/batch.ts";
 import { mediaUploadConfigured, uploadMediaFile } from "../media/upload.ts";
 import {
+  BunkerPubkeyMismatch,
   buildNostrConnectUri,
   connectBunker,
   pairFromNostrConnect,
   pairingSecret,
+  parseBunkerUri,
+  signWithBunker,
 } from "../signers/nip46.ts";
 import { loadOrCreateSession, wipeSession, type SessionLoadOptions } from "../signers/nip46-session.ts";
 import { memorySessionStore } from "../signers/session-store.ts";
-import { runtimeMode } from "../mode.ts";
+import { createMockSigner } from "../mock-signer/index.ts";
+import { runtimeMode, type RuntimeMode } from "../mode.ts";
 import { loadProfiles } from "../profiles/load.ts";
 import { publicSigner } from "../profiles/load.ts";
 import { setProfileSigner } from "../profiles/save.ts";
@@ -27,8 +53,11 @@ import { loadDashboard, parseTimeframe, type QueueFact } from "../research/dashb
 import { scanPerformance } from "../research/performance.ts";
 import { lookupProfile, lookupSubject, lookupWindow, parseLookupLimit, parseLookupRange } from "../research/profile-lookup.ts";
 import { ResearchStore } from "../research/store.ts";
+import { handleRpc } from "../mcp/server.ts";
 import { TeamStore } from "../team/store.ts";
 import { publishToRelay } from "../test-relay/client.ts";
+import type { TenancyMode, TenantId } from "../domain/tenant.ts";
+import { resolveDataDir } from "../tenancy/data-dir.ts";
 import type { Profile, UnixSeconds, WorkItem } from "../domain/types.ts";
 import { WorkStore } from "../work/store.ts";
 import { contextFor } from "./context.ts";
@@ -42,6 +71,11 @@ import {
   type SignCursor,
 } from "./sign-batch.ts";
 import {
+  authChallengeSchema,
+  authEventSchema,
+  authVerifyBunkerSchema,
+  authVerifySchema,
+  botLabelSchema,
   bunkerSchema,
   composeSchema,
   manualDraftSchema,
@@ -57,14 +91,30 @@ import {
 } from "./schema.ts";
 import { mountProfileRoutes } from "./profile-routes.ts";
 import { cadenceOf, profileJson } from "./profile-view.ts";
-import { createGuard, issueSession } from "./security.ts";
+import { absoluteRequestUrl, readPublicHost } from "./public-host.ts";
+import { createGuard, issueSession, readSession } from "./security.ts";
 
 type Listener = (data: string) => void;
 
+const linkedProfilePubkeys = new AsyncLocalStorage<ReadonlySet<string>>();
+
+function linkView(link: ProfileLink, master: HexPubkey) {
+  return {
+    npub: link.profileNpub,
+    pubkey: link.profilePubkey,
+    linkedAt: link.linkedAt,
+    master: link.profilePubkey === master,
+  };
+}
+
 export type AppOptions = {
   dataDir: string;
+  dataRoot?: string;
   now?: () => UnixSeconds;
   staticDir?: string;
+  tenancy?: TenancyMode;
+  mode?: RuntimeMode;
+  billing?: BillingSetup;
 };
 
 function queueFact(item: WorkItem): QueueFact {
@@ -108,7 +158,15 @@ export function createApp(options: AppOptions) {
   const research = new ResearchStore(join(options.dataDir, "research.sqlite"));
   const team = new TeamStore(options.dataDir);
   const now = () => options.now?.() ?? systemNow();
+  const tenancy = options.tenancy ?? "off";
+  const dataRoot = options.dataRoot ?? options.dataDir;
+  const mode = options.mode ?? runtimeMode();
+  const accounts = new AccountStore(options.dataDir, tenancy);
+  const billing = options.billing ?? defaultBilling();
   const guard = createGuard();
+  const publicHost = readPublicHost(process.env.NOSTR_SCHEDULER_PUBLIC_HOST);
+  const authenticated = new Map<string, { npub: Npub; tenantId: TenantId; pubkey: HexPubkey }>();
+  let demoSigner: ReturnType<typeof createMockSigner> | undefined;
   const listeners = new Set<Listener>();
   const cursors = new Map<string, SignCursor>();
   const connectSecrets = new Map<string, { secret: string; relays: Profile["relays"]["configured"] }>();
@@ -118,9 +176,18 @@ export function createApp(options: AppOptions) {
     for (const listener of listeners) listener("changed");
   };
   const profiles = (): Profile[] => (existsSync(profilesPath) ? loadProfiles(profilesPath) : []);
+  const allowedPubkeys = (): ReadonlySet<string> | undefined => linkedProfilePubkeys.getStore();
+  const visibleProfiles = (): Profile[] => {
+    const allowed = allowedPubkeys();
+    const all = profiles();
+    if (!allowed) return all;
+    return all.filter((item) => allowed.has(item.pubkey));
+  };
   const profile = (id: string) => {
     const found = profiles().find((item) => item.id === id);
     if (!found) throw new Error(`no profile ${id}`);
+    const allowed = allowedPubkeys();
+    if (allowed && !allowed.has(found.pubkey)) throw new InputError("profileId", "That profile is not linked to this account.");
     return found;
   };
   const app = new Hono();
@@ -129,8 +196,327 @@ export function createApp(options: AppOptions) {
     if (error instanceof PrivateKeyInContentError) return c.json({ error: error.message, code: error.code }, 400);
     return c.json({ error: error.message }, 400);
   });
+  type McpBundle = {
+    profiles: () => Profile[];
+    store: WorkStore;
+    team: TeamStore;
+    research: ResearchStore;
+    dataDir: string;
+    tenantId: TenantId;
+    notifyCall: boolean;
+    close: () => void;
+  };
+  const openMcp = (dir: string, tenant: TenantId): McpBundle => {
+    if (resolve(dir) === resolve(options.dataDir)) {
+      return { profiles, store, team, research, dataDir: options.dataDir, tenantId: tenant, notifyCall: true, close: () => undefined };
+    }
+    const localStore = new WorkStore(join(dir, "app.sqlite"));
+    const localTeam = new TeamStore(dir);
+    const localResearch = new ResearchStore(join(dir, "research.sqlite"));
+    const localProfiles = join(dir, "profiles.yaml");
+    return {
+      profiles: () => (existsSync(localProfiles) ? loadProfiles(localProfiles) : []),
+      store: localStore,
+      team: localTeam,
+      research: localResearch,
+      dataDir: dir,
+      tenantId: tenant,
+      notifyCall: false,
+      close: () => {
+        localTeam.close();
+        localResearch.close();
+        localStore.close();
+      },
+    };
+  };
+  const mcpBundle = (c: Context): McpBundle | Response => {
+    const bearer = readBearer(c.req.header("authorization"));
+    if (!bearer.present) {
+      if (mcpRequiresBearer(tenancy)) return c.json({ error: "unauthorized" }, 401);
+      return openMcp(options.dataDir, localTenant());
+    }
+    if (!bearer.token) return c.json({ error: "unauthorized" }, 401);
+    const bot = accounts.authenticateBot(bearer.token);
+    if (!bot || (tenancy === "off" && bot.tenantId !== localTenant())) return c.json({ error: "unauthorized" }, 401);
+    return openMcp(resolveDataDir({ tenancy, root: dataRoot, tenantId: bot.tenantId }), bot.tenantId);
+  };
+  const mcpResponse = async (c: Context, bundle: McpBundle) => {
+    let raw: unknown;
+    try {
+      raw = await c.req.json();
+    } catch {
+      return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+    }
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+      return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
+    }
+    const message = raw as { id?: number | string | null; method?: string; params?: unknown };
+    const hasId = typeof message.id === "string" || typeof message.id === "number";
+    if (message.method === "tools/call" && billing.enforced && !accounts.hasActiveAccount(bundle.tenantId)) {
+      if (!hasId) return c.body(null, 202);
+      return c.json({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: "unpaid" } }, 200);
+    }
+    try {
+      const result = await handleRpc(
+        {
+          profiles: bundle.profiles(),
+          store: bundle.store,
+          now,
+          team: bundle.team,
+          research: bundle.research,
+          dataDir: bundle.dataDir,
+        },
+        message,
+      );
+      if (message.method === "tools/call" && bundle.notifyCall) notify();
+      if (result === null || !hasId) return c.body(null, 202);
+      return c.json({ jsonrpc: "2.0", id: message.id, result });
+    } catch (error) {
+      if (!hasId) return c.body(null, 202);
+      const text = error instanceof Error ? error.message : "request failed";
+      return c.json({ jsonrpc: "2.0", id: message.id, error: { code: -32000, message: text } }, 200);
+    }
+  };
+  app.post("/mcp", async (c) => {
+    const opened = mcpBundle(c);
+    if (opened instanceof Response) return opened;
+    try {
+      return await mcpResponse(c, opened);
+    } finally {
+      opened.close();
+    }
+  });
 
   app.get("/api/session", (c) => c.json({ token: issueSession(c, guard.sessions) }));
+  const rejectAuth = (
+    c: Context,
+    code: "unknown_challenge" | "npub_mismatch" | "reused" | "expired" | "bad_signature",
+  ) => c.json({ error: code }, 401);
+  const requestEncrypted = (c: Context): boolean => {
+    try {
+      return new URL(c.req.url).protocol === "https:";
+    } catch {
+      return false;
+    }
+  };
+  const verifyUrlFor = (c: Context, purpose: ChallengePurpose): string =>
+    absoluteRequestUrl({
+      host: readRequestHost(c.req.header("host") ?? ""),
+      path: proofPath(purpose),
+      forwardedProto: c.req.header("x-forwarded-proto"),
+      encrypted: requestEncrypted(c),
+      publicHost,
+    });
+  const proofEvent = (c: Context, row: ChallengeRow) =>
+    authProofEvent({
+      verifyUrl: verifyUrlFor(c, row.purpose),
+      challengeId: row.id,
+      issuedAt: row.createdAt,
+      pubkey: pubkeyFromNpub(row.npub),
+    });
+  const issueChallenge = (c: Context, row: ChallengeRow) =>
+    c.json({
+      challengeId: row.id,
+      verifyUrl: verifyUrlFor(c, row.purpose),
+      method: AUTH_METHOD,
+      event: proofEvent(c, row),
+    });
+  const acceptChallenge = (
+    c: Context,
+    purpose: ChallengePurpose,
+    claimed: Npub,
+    challengeId: string,
+    proof: AuthProofSubmission,
+  ): { pubkey: HexPubkey; at: UnixSeconds } | Response => {
+    const row = accounts.getChallenge(challengeId);
+    if (!row || row.purpose !== purpose) return rejectAuth(c, "unknown_challenge");
+    if (row.npub !== claimed) return rejectAuth(c, "npub_mismatch");
+    const pubkey = pubkeyFromNpub(claimed);
+    if (proof.kind === "event" && proof.event.pubkey !== pubkey) return rejectAuth(c, "npub_mismatch");
+    if (row.usedAt !== null) return rejectAuth(c, "reused");
+    const at = now();
+    if (challengeExpired(row.createdAt, at)) return rejectAuth(c, "expired");
+    const failure = rejectAuthProof({ expected: proofEvent(c, row), proof, now: at });
+    if (failure) return rejectAuth(c, failure);
+    if (!accounts.markUsed(row.id, at)) return rejectAuth(c, "reused");
+    return { pubkey, at };
+  };
+  const finishLogin = (c: Context, masterNpub: Npub, challengeId: string, proof: AuthProofSubmission) => {
+    const accepted = acceptChallenge(c, "login", masterNpub, challengeId, proof);
+    if (accepted instanceof Response) return accepted;
+    const account = accounts.upsertAccount({
+      npub: masterNpub,
+      pubkey: accepted.pubkey,
+      createdAt: accepted.at,
+      billingStatus: openingBillingStatus(billing.enforced),
+    });
+    const token = issueSession(c, guard.sessions);
+    authenticated.set(token, { npub: account.masterNpub, tenantId: account.tenantId, pubkey: account.masterPubkey });
+    return c.json({ token, npub: account.masterNpub, tenantId: account.tenantId });
+  };
+  app.get("/api/auth/session", (c) => {
+    const required = mode !== "test";
+    const mock = mode === "demo" || mode === "test";
+    const token = readSession(c);
+    const known = token ? authenticated.get(token) : undefined;
+    if (!token || !known || !guard.sessions.has(token)) return c.json({ authenticated: false, required, mock });
+    return c.json({ authenticated: true, required, mock, token, npub: known.npub, tenantId: known.tenantId });
+  });
+  app.post("/api/auth/challenge", async (c) => {
+    const body = authChallengeSchema.parse(await c.req.json());
+    const masterNpub = readMasterNpub(body.npub);
+    const host = readRequestHost(c.req.header("host") ?? "");
+    const row = accounts.insertChallenge({ npub: masterNpub, domain: host, createdAt: now() });
+    return issueChallenge(c, row);
+  });
+  app.post("/api/auth/verify", async (c) => {
+    const header = c.req.header("authorization");
+    if (header && /^nostr\b/i.test(header.trim())) {
+      const parsed = authEventSchema.safeParse(decodeNostrAuthorization(header));
+      if (!parsed.success) return rejectAuth(c, "bad_signature");
+      const event = authEventFrom(parsed.data);
+      const challengeId = authChallengeId(event.tags);
+      if (!challengeId) return rejectAuth(c, "bad_signature");
+      let claimed: Npub;
+      try {
+        claimed = npubFromPubkey(hexPubkey(event.pubkey));
+      } catch {
+        return rejectAuth(c, "bad_signature");
+      }
+      return finishLogin(c, claimed, challengeId, { kind: "event", event });
+    }
+    const body = authVerifySchema.parse(await c.req.json());
+    const claimed = readMasterNpub(body.npub);
+    if ("event" in body) {
+      return finishLogin(c, claimed, body.challengeId, { kind: "event", event: authEventFrom(body.event) });
+    }
+    return finishLogin(c, claimed, body.challengeId, { kind: "signature", signature: signature(body.signature) });
+  });
+  const pairedBunker = (master: Npub): string | null => {
+    const found = profiles().find(
+      (item) => item.npub === master && item.signer.kind === "nip46" && item.signer.bunkerUri.trim() !== "",
+    );
+    return found?.signer.kind === "nip46" ? found.signer.bunkerUri : null;
+  };
+  app.post("/api/auth/verify-bunker", async (c) => {
+    const body = authVerifyBunkerSchema.parse(await c.req.json());
+    const masterNpub = readMasterNpub(body.npub);
+    const row = accounts.getChallenge(body.challengeId);
+    if (!row || row.purpose !== "login") return rejectAuth(c, "unknown_challenge");
+    if (row.npub !== masterNpub) return rejectAuth(c, "npub_mismatch");
+    if (row.usedAt !== null) return rejectAuth(c, "reused");
+    if (challengeExpired(row.createdAt, now())) return rejectAuth(c, "expired");
+    const bunkerUri = body.bunkerUri ?? pairedBunker(masterNpub);
+    if (!bunkerUri) return c.json({ error: "bunker_required" }, 400);
+    assertValueHasNoPrivateKey(bunkerUri);
+    try {
+      parseBunkerUri(bunkerUri);
+    } catch {
+      return c.json({ error: "bunker_invalid" }, 400);
+    }
+    const pubkey = pubkeyFromNpub(masterNpub);
+    const event = proofEvent(c, row);
+    let sig: string;
+    try {
+      sig = await signWithBunker({
+        bunkerUri,
+        userPubkey: pubkey,
+        sessionDir: join(options.dataDir, "nip46"),
+        now,
+        session: sessionOptions,
+        event,
+      });
+    } catch (error) {
+      if (error instanceof BunkerPubkeyMismatch) return c.json({ error: error.code }, 401);
+      return c.json({ error: "bunker_failed" }, 401);
+    }
+    return finishLogin(c, masterNpub, body.challengeId, { kind: "signature", signature: signature(sig) });
+  });
+  app.post("/api/auth/mock", (c) => {
+    if (mode !== "test" && mode !== "demo") return c.json({ error: "not found" }, 404);
+    const signer = demoSigner ?? (demoSigner = createMockSigner());
+    const host = readRequestHost(c.req.header("host") ?? "");
+    const row = accounts.insertChallenge({ npub: signer.npub, domain: host, createdAt: now() });
+    const event = proofEvent(c, row);
+    const signed = signer.signFixture({
+      kind: event.kind,
+      created_at: unixSeconds(event.created_at),
+      tags: event.tags,
+      content: event.content,
+    });
+    return finishLogin(c, signer.npub, row.id, { kind: "signature", signature: signature(signed.sig) });
+  });
+  const accountOf = (c: Context) => {
+    const token = readSession(c);
+    const known = token ? authenticated.get(token) : undefined;
+    if (!token || !known || !guard.sessions.has(token)) return null;
+    return known;
+  };
+  const signedInAccount = (c: Context) => {
+    const session = accountOf(c);
+    if (!session) return null;
+    return accounts.getByPubkey(session.pubkey);
+  };
+  app.use("/api/*", async (c, next) => {
+    if (tenancy !== "on") {
+      await next();
+      return;
+    }
+    const session = accountOf(c);
+    if (!session) {
+      await next();
+      return;
+    }
+    const allowed = new Set(accounts.listLinks(session.pubkey).map((link) => link.profilePubkey));
+    await linkedProfilePubkeys.run(allowed, async () => {
+      await next();
+    });
+  });
+  app.get("/api/billing", (c) => {
+    const account = signedInAccount(c);
+    if (!account) return c.json({ error: "unauthorized" }, 401);
+    return c.json(billingView(billing, account, accounts.invoiceFor(account.masterPubkey)));
+  });
+  app.post("/api/billing/invoice", async (c) => {
+    const account = signedInAccount(c);
+    if (!account) return c.json({ error: "unauthorized" }, 401);
+    return c.json(await issueInvoice(billing, accounts, account));
+  });
+  app.post("/api/billing/check", async (c) => {
+    const account = signedInAccount(c);
+    if (!account) return c.json({ error: "unauthorized" }, 401);
+    return c.json(await settlePayment(billing, accounts, account));
+  });
+  app.get("/api/bots", (c) => {
+    const account = accountOf(c);
+    if (!account) return c.json({ error: "unauthorized" }, 401);
+    const bots = accounts.listBots(account.tenantId).map((bot) => ({
+      id: bot.id,
+      label: bot.label,
+      scopes: bot.scopes,
+      createdAt: bot.createdAt,
+      revokedAt: bot.revokedAt,
+    }));
+    return c.json({ bots });
+  });
+  app.post("/api/bots", async (c) => {
+    const account = accountOf(c);
+    if (!account) return c.json({ error: "unauthorized" }, 401);
+    const row = accounts.getByPubkey(account.pubkey);
+    if (!row) return c.json({ error: "unauthorized" }, 401);
+    if (billing.enforced && row.billingStatus !== "active") return c.json({ error: "unpaid" }, 402);
+    const body = botLabelSchema.parse(await c.req.json());
+    assertValueHasNoPrivateKey(body.label);
+    const minted = accounts.mintBot({ tenantId: row.tenantId, label: body.label, createdAt: now() });
+    return c.json({ id: minted.id, label: minted.label, token: minted.token });
+  });
+  app.post("/api/bots/:id/revoke", (c) => {
+    const account = accountOf(c);
+    if (!account) return c.json({ error: "unauthorized" }, 401);
+    const revoked = accounts.revokeBot(account.tenantId, c.req.param("id"), now());
+    if (!revoked) return c.json({ error: "not found" }, 404);
+    return c.json({ id: revoked.id, label: revoked.label, revokedAt: revoked.revokedAt });
+  });
   app.get("/api/events", (c) =>
     streamSSE(c, async (stream) => {
       const listener = (data: string) => {
@@ -157,7 +543,65 @@ export function createApp(options: AppOptions) {
   });
   const queuedOrSigned = (item: Profile) =>
     store.list(item.id).filter((row) => row.status === "queued" || row.status === "signed").length;
-  app.get("/api/profiles", (c) => c.json(profiles().map((item) => profileJson(item, options.dataDir, queuedOrSigned(item)))));
+  app.get("/api/profiles/links", (c) => {
+    const session = accountOf(c);
+    if (!session) return c.json({ error: "unauthorized" }, 401);
+    return c.json({
+      enforced: tenancy === "on",
+      links: accounts.listLinks(session.pubkey).map((link) => linkView(link, session.pubkey)),
+    });
+  });
+  app.post("/api/profiles/links/challenge", async (c) => {
+    const session = accountOf(c);
+    if (!session) return c.json({ error: "unauthorized" }, 401);
+    const body = authChallengeSchema.parse(await c.req.json());
+    const candidate = readMasterNpub(body.npub);
+    const host = readRequestHost(c.req.header("host") ?? "");
+    const row = accounts.insertChallenge({ npub: candidate, domain: host, createdAt: now(), purpose: "link" });
+    return issueChallenge(c, row);
+  });
+  app.post("/api/profiles/links", async (c) => {
+    const session = accountOf(c);
+    if (!session) return c.json({ error: "unauthorized" }, 401);
+    const body = authVerifySchema.parse(await c.req.json());
+    const claimed = readMasterNpub(body.npub);
+    const proof: AuthProofSubmission = "event" in body
+      ? { kind: "event", event: authEventFrom(body.event) }
+      : { kind: "signature", signature: signature(body.signature) };
+    const accepted = acceptChallenge(c, "link", claimed, body.challengeId, proof);
+    if (accepted instanceof Response) return accepted;
+    try {
+      const link = accounts.linkProfile({
+        masterPubkey: session.pubkey,
+        profileNpub: claimed,
+        profilePubkey: accepted.pubkey,
+        linkedAt: accepted.at,
+      });
+      return c.json(linkView(link, session.pubkey));
+    } catch (error) {
+      if (error instanceof ProfileLinkTaken) return c.json({ error: "already_linked" }, 409);
+      throw error;
+    }
+  });
+  app.delete("/api/profiles/links/:npub", (c) => {
+    const session = accountOf(c);
+    if (!session) return c.json({ error: "unauthorized" }, 401);
+    const claimed = readMasterNpub(c.req.param("npub"));
+    const result = accounts.unlinkProfile(session.pubkey, claimed);
+    switch (result) {
+      case "removed":
+        return c.json({ removed: true });
+      case "master":
+        return c.json({ error: "master_identity" }, 409);
+      case "missing":
+        return c.json({ error: "not_found" }, 404);
+      default: {
+        const unreachable: never = result;
+        return unreachable;
+      }
+    }
+  });
+  app.get("/api/profiles", (c) => c.json(visibleProfiles().map((item) => profileJson(item, options.dataDir, queuedOrSigned(item)))));
   mountProfileRoutes(app, {
     dataDir: options.dataDir,
     profilesPath,
@@ -165,15 +609,32 @@ export function createApp(options: AppOptions) {
     store,
     now,
     notify,
+    allowProfileNpub: (c, raw) => {
+      if (tenancy !== "on") return;
+      const session = accountOf(c);
+      if (!session) return;
+      let candidate: Npub;
+      try {
+        candidate = readMasterNpub(raw);
+      } catch {
+        return;
+      }
+      if (!accounts.listLinks(session.pubkey).some((link) => link.profileNpub === candidate)) {
+        throw new InputError("npub", "Link this npub to the account before saving it.");
+      }
+    },
   });
   app.get("/api/items", (c) => {
     const profileId = c.req.query("profileId");
-    const items = store.list(profileId ? profile(profileId).id : undefined).map(itemView);
-    return c.json(items);
+    if (profileId) return c.json(store.list(profile(profileId).id).map(itemView));
+    if (!allowedPubkeys()) return c.json(store.list(undefined).map(itemView));
+    return c.json(visibleProfiles().flatMap((item) => store.list(item.id)).map(itemView));
   });
   app.get("/api/research", (c) => {
     const profileId = c.req.query("profileId");
-    return c.json(research.list(profileId ? profile(profileId).id : undefined));
+    if (profileId) return c.json(research.list(profile(profileId).id));
+    if (!allowedPubkeys()) return c.json(research.list(undefined));
+    return c.json(visibleProfiles().flatMap((item) => research.list(item.id)));
   });
   app.post("/api/research/:id/remix", (c) => {
     const id = researchId(c.req.param("id"));
@@ -515,9 +976,10 @@ export function createApp(options: AppOptions) {
     return c.json(summary);
   });
   app.get("/api/log", (c) => {
+    const allowedIds = allowedPubkeys() ? new Set(visibleProfiles().map((item) => item.id)) : undefined;
     const rows = store
       .list()
-      .filter((item) => item.status === "sent" || item.status === "failed")
+      .filter((item) => (item.status === "sent" || item.status === "failed") && (!allowedIds || allowedIds.has(item.profileId)))
       .map(itemView);
     return c.json(rows);
   });
@@ -534,6 +996,7 @@ export function createApp(options: AppOptions) {
       team.close();
       research.close();
       store.close();
+      accounts.close();
     },
     notify,
   };

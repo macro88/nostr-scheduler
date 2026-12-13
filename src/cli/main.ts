@@ -135,8 +135,12 @@ async function main(): Promise<void> {
     }
     if (command === "mcp") {
       const team = new TeamStore(dataDir);
-      process.once("exit", () => team.close());
-      serveMcp({ profiles, store, now, team });
+      const research = new ResearchStore(join(dataDir, "research.sqlite"));
+      process.once("exit", () => {
+        research.close();
+        team.close();
+      });
+      serveMcp({ profiles, store, now, team, research, dataDir });
       return;
     }
     if (command === "research" && first === "scan") {

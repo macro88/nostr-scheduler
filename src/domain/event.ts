@@ -48,6 +48,16 @@ function parseTags(value: unknown): EventTag[] {
   });
 }
 
+export function canonicalPayload(parts: {
+  pubkey: string;
+  created_at: number;
+  kind: number;
+  tags: readonly EventTag[];
+  content: string;
+}): string {
+  return JSON.stringify([0, parts.pubkey, parts.created_at, parts.kind, parts.tags, parts.content]);
+}
+
 export function canonicalId(parts: {
   pubkey: string;
   created_at: number;
@@ -55,8 +65,7 @@ export function canonicalId(parts: {
   tags: readonly EventTag[];
   content: string;
 }): EventId {
-  const payload = JSON.stringify([0, parts.pubkey, parts.created_at, parts.kind, parts.tags, parts.content]);
-  return eventId(bytesToHex(sha256(new TextEncoder().encode(payload))));
+  return eventId(bytesToHex(sha256(new TextEncoder().encode(canonicalPayload(parts)))));
 }
 
 export function verifyRawSignature(event: RawEvent): boolean {

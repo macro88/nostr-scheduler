@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Badge, Button } from "@macro88/ui";
 import { TEAM_STATES, type TeamCard, type TeamReport, type TeamView } from "../../../src/domain/team.js";
 import { api, type Profile } from "../api";
+import { BotTokens } from "./BotTokens";
 import { formatWhen } from "../format";
 import { usePendingSurface } from "../pending";
 import { InlineError, LoadingBlock } from "../states";
@@ -92,6 +93,7 @@ export function Team({ profile }: { profile: Profile }) {
           Copy
         </Button>
       </div>
+      <BotTokens connect={team.data?.connect} />
       {team.isPending && !team.data && !surface.loading ? <p className="sr">Loading team</p> : null}
       <LoadingBlock pending={surface.loading} label="Loading team" />
       {team.isError ? <InlineError error={team.error} fallback="The team could not be loaded. Try again." /> : null}

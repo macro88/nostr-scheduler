@@ -1,0 +1,20 @@
+services:
+  nostr-scheduler:
+    build: .
+    network_mode: host
+    restart: unless-stopped
+    volumes:
+      - ./data:/data
+    environment:
+      NOSTR_SCHEDULER_DATA: /data
+      NOSTR_SCHEDULER_ALLOW_FILE_SESSION: "1"
+      NOSTR_SCHEDULER_PUBLISH_WATCH: "1"
+      # Loopback /mcp stays open while this is unset. Set it to 1 to require Authorization: Bearer <bot token>.
+      # NOSTR_SCHEDULER_MCP_REQUIRE_TOKEN: "1"
+      # Leave the LNbits pair unset for local use. Accounts stay active.
+      # Set the URL and the invoice key together to require payment before bot mint and MCP tools/call.
+      # NOSTR_SCHEDULER_LNBITS_URL: http://127.0.0.1:5000
+      # NOSTR_SCHEDULER_LNBITS_ADMIN_KEY: replace-with-invoice-key
+      # NOSTR_SCHEDULER_PRICE_SATS: "2100"
+      NOSTR_SCHEDULER_MCP_CONNECT: http://127.0.0.1:4173/mcp
+      PORT: "4173"

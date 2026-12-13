@@ -1,0 +1,4 @@
+# TLS for NOSTR_SCHEDULER_PUBLIC_HOST. The app listens on 127.0.0.1:4173.
+{$NOSTR_SCHEDULER_PUBLIC_HOST} {
+	reverse_proxy 127.0.0.1:4173
+}

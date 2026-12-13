@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { chacha20 } from "@noble/ciphers/chacha.js";
 import { equalBytes } from "@noble/ciphers/utils.js";
 import { secp256k1, schnorr } from "@noble/curves/secp256k1.js";
@@ -9,6 +9,7 @@ import { sha256 } from "@noble/hashes/sha2.js";
 import { bytesToHex, concatBytes, hexToBytes, randomBytes } from "@noble/hashes/utils.js";
 import { base64 } from "@scure/base";
 import { WebSocket, type RawData } from "ws";
+import { openFileText, sealFileText } from "../crypto/envelope.ts";
 import { hexPubkey, type HexPubkey, type UnixSeconds } from "../domain/brand.ts";
 import { canonicalId, parseRawEvent } from "../domain/event.ts";
 import { assertRelayAllowed } from "../domain/relays.ts";
@@ -104,38 +105,43 @@ export type SessionLoadOptions = {
   allowFile?: boolean;
   keychain?: (dir: string) => SessionStore | null;
   warn?: (message: string) => void;
+  env?: NodeJS.ProcessEnv;
 };
 
 function legacyPath(dir: string): string {
   return join(dir, "client.json");
 }
 
-function readLegacyHex(dir: string): string | null {
-  let raw: string | null = null;
+function tenantKeyDir(sessionDir: string): string {
+  return dirname(resolve(sessionDir));
+}
+
+function readLegacyHex(dir: string, env: NodeJS.ProcessEnv): string | null {
+  let stored: string;
   try {
-    raw = readFileSync(legacyPath(dir), "utf8");
+    stored = readFileSync(legacyPath(dir), "utf8");
   } catch (error) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "ENOENT") throw error;
     return null;
   }
-  const parsed = JSON.parse(raw) as { secretKey?: string };
+  const parsed = JSON.parse(openFileText(stored, tenantKeyDir(dir), env)) as { secretKey?: string };
   if (!parsed.secretKey || !/^[0-9a-f]{64}$/.test(parsed.secretKey)) throw new Error("bad session file");
   return parsed.secretKey;
 }
 
-function writeLegacyHex(dir: string, hex: string): void {
+function writeLegacyHex(dir: string, hex: string, env: NodeJS.ProcessEnv): void {
   const path = legacyPath(dir);
-  writeFileSync(path, JSON.stringify({ secretKey: hex }), { mode: 0o600 });
+  writeFileSync(path, sealFileText(JSON.stringify({ secretKey: hex }), tenantKeyDir(dir), env), { mode: 0o600 });
   chmodSync(path, 0o600);
 }
 
-function fileSessionStore(dir: string): SessionStore {
+function fileSessionStore(dir: string, env: NodeJS.ProcessEnv): SessionStore {
   return {
     read() {
-      return readLegacyHex(dir);
+      return readLegacyHex(dir, env);
     },
     write(value) {
-      writeLegacyHex(dir, value);
+      writeLegacyHex(dir, value, env);
     },
     delete() {
       rmSync(legacyPath(dir), { force: true });
@@ -149,18 +155,18 @@ function sessionFromHex(hex: string): Session {
   return { secretKey, pubkey: hexPubkey(bytesToHex(schnorr.getPublicKey(secretKey))) };
 }
 
-export function writeLegacySessionFile(dir: string, session: Session): string {
+export function writeLegacySessionFile(dir: string, session: Session, env: NodeJS.ProcessEnv = process.env): string {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeLegacyHex(dir, bytesToHex(session.secretKey));
+  writeLegacyHex(dir, bytesToHex(session.secretKey), env);
   return legacyPath(dir);
 }
 
-function chooseStore(dir: string, options: SessionLoadOptions): { store: SessionStore; usingFile: boolean } {
+function chooseStore(dir: string, options: SessionLoadOptions, env: NodeJS.ProcessEnv): { store: SessionStore; usingFile: boolean } {
   if (options.store) return { store: options.store, usingFile: false };
-  const allowFile = options.allowFile === true || process.env.NOSTR_SCHEDULER_ALLOW_FILE_SESSION === "1";
+  const allowFile = options.allowFile === true || env.NOSTR_SCHEDULER_ALLOW_FILE_SESSION === "1";
   const opened = (options.keychain ?? openKeychainStore)(resolve(dir));
   if (opened) return { store: opened, usingFile: false };
-  if (allowFile) return { store: fileSessionStore(dir), usingFile: true };
+  if (allowFile) return { store: fileSessionStore(dir, env), usingFile: true };
   throw new Error(
     "no keychain is available. Pass --allow-file-session or set NOSTR_SCHEDULER_ALLOW_FILE_SESSION=1 to store the session key in a mode 0600 file.",
   );
@@ -168,9 +174,10 @@ function chooseStore(dir: string, options: SessionLoadOptions): { store: Session
 
 export function loadOrCreateSession(dir: string, options: SessionLoadOptions = {}): Session {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
-  const { store, usingFile } = chooseStore(dir, options);
+  const env = options.env ?? process.env;
+  const { store, usingFile } = chooseStore(dir, options, env);
   if (usingFile) (options.warn ?? ((message) => console.error(message)))(fileSessionWarning(legacyPath(dir)));
-  const legacy = readLegacyHex(dir);
+  const legacy = readLegacyHex(dir, env);
   if (legacy && !usingFile) {
     if (!store.read()) store.write(legacy);
     rmSync(legacyPath(dir), { force: true });

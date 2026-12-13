@@ -9,6 +9,9 @@ import { parseSignedEvent } from "../domain/event.ts";
 import { TEAM_LINE_MAX, TEAM_ROLES, TEAM_STATES, type TeamRole } from "../domain/team.ts";
 import { MCP_TOOL_NAMES, type McpToolName, type Profile, type ReplyTarget } from "../domain/types.ts";
 import { publicSigner } from "../profiles/load.ts";
+import { scanOutliers } from "../research/scan.ts";
+import type { ResearchStore } from "../research/store.ts";
+import { loadWatchAuthors } from "../research/watch.ts";
 import type { TeamStore } from "../team/store.ts";
 import { fetchFromRelay } from "../test-relay/client.ts";
 import { WorkStore } from "../work/store.ts";
@@ -18,7 +21,19 @@ export type McpContext = {
   readonly store: WorkStore;
   readonly now: () => ReturnType<typeof unixSeconds>;
   readonly team?: TeamStore;
+  readonly research?: ResearchStore;
+  readonly dataDir?: string;
 };
+
+type ResearchScanResult =
+  | { readonly status: "waiting"; readonly reason: "no watch list" }
+  | {
+      readonly status: "done";
+      readonly authors: number;
+      readonly notes: number;
+      readonly hits: number;
+      readonly queries: number;
+    };
 
 const teamRoles: readonly TeamRole<McpToolName>[] = TEAM_ROLES;
 
@@ -102,6 +117,15 @@ const TOOLS: readonly ToolSpec[] = [
       required: ["profileId", "suggesterId", "role", "state", "line"],
     },
   },
+  {
+    name: "research_scan",
+    description: "Scan one profile's watch list into the research store. Returns waiting when that profile has no watch list.",
+    inputSchema: {
+      type: "object",
+      properties: { profileId: { type: "string" } },
+      required: ["profileId"],
+    },
+  },
 ];
 
 export function mcpToolNames(): readonly string[] {
@@ -117,6 +141,29 @@ function profileById(ctx: McpContext, id: string): Profile {
 function teamOf(ctx: McpContext): TeamStore {
   if (!ctx.team) throw new Error("this server has no team store");
   return ctx.team;
+}
+
+async function researchScan(ctx: McpContext, id: string): Promise<ResearchScanResult> {
+  const profile = profileById(ctx, id);
+  const research = ctx.research;
+  const dataDir = ctx.dataDir;
+  if (!research || dataDir === undefined) throw new Error("this server has no research store");
+  const authors = loadWatchAuthors(dataDir, profile.id);
+  if (authors === null) return { status: "waiting", reason: "no watch list" };
+  const result = await scanOutliers({
+    profileId: profile.id,
+    authors,
+    relays: profile.relays.configured,
+    store: research,
+    now: ctx.now(),
+  });
+  return {
+    status: "done",
+    authors: result.authors,
+    notes: result.notes,
+    hits: result.hits.length,
+    queries: result.relayQueries,
+  };
 }
 
 function fireTimesOf(item: ReturnType<WorkStore["list"]>[number]): number[] {
@@ -207,6 +254,7 @@ export async function callTool(ctx: McpContext, name: string, args: Record<strin
   }
   if (name === "get_team") return teamOf(ctx).view(profileById(ctx, String(args.profileId ?? "")), ctx.now());
   if (name === "report_status") return teamOf(ctx).report(profileById(ctx, String(args.profileId ?? "")), args, ctx.now());
+  if (name === "research_scan") return researchScan(ctx, String(args.profileId ?? ""));
   throw new Error(`unknown tool ${name}`);
 }
 

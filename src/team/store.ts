@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
 import { assertValueHasNoPrivateKey } from "../domain/private-key.ts";
+import { readPublicHost } from "../http/public-host.ts";
 import { parseTeamReport, TEAM_LOG_LINES, TEAM_ROLES, teamView, type TeamReport, type TeamView } from "../domain/team.ts";
 import type { Profile, UnixSeconds } from "../domain/types.ts";
 
@@ -32,7 +33,13 @@ export class TeamStore {
       );
       CREATE INDEX IF NOT EXISTS team_reports_role ON team_reports (profile_id, role, seq);
     `);
-    this.connect = `node ${cliPath} mcp --data ${dir}`;
+    const configured = process.env.NOSTR_SCHEDULER_MCP_CONNECT?.trim() ?? "";
+    if (configured.length > 0) {
+      this.connect = configured;
+    } else {
+      const publicHost = readPublicHost(process.env.NOSTR_SCHEDULER_PUBLIC_HOST);
+      this.connect = publicHost ? `https://${publicHost}/mcp` : `node ${cliPath} mcp --data ${dir}`;
+    }
     this.seenVersion = this.dataVersion();
   }
 
