@@ -1658,164 +1658,231 @@ nav { flex-wrap: wrap; }
   margin: auto;
   border: 0;
   padding: 0;
-  max-width: calc(100vw - var(--space-32));
-  width: 340px;
+  width: min(380px, calc(100vw - 32px));
+  max-width: calc(100vw - 32px);
   height: fit-content;
-  max-height: min(560px, calc(100vh - var(--space-48)));
-  background: transparent;
-  color: inherit;
+  max-height: min(720px, calc(100dvh - 48px));
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--color-surface);
+  color: var(--color-text);
+  border-radius: 16px;
+  box-shadow: 0 0 0 1px var(--color-border), 0 16px 40px color-mix(in srgb, var(--color-text) 14%, transparent);
 }
+.time-pop.schedule-picker:modal { overscroll-behavior: contain; }
 .time-pop.schedule-picker::backdrop {
   background: color-mix(in srgb, var(--color-text) 28%, transparent);
+  overflow: hidden;
+  overscroll-behavior: contain;
 }
-.schedule-picker-panel {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-8);
-  padding: var(--space-16) var(--space-16) var(--space-12);
-  background: var(--color-surface);
-  border-radius: var(--radius-overlay);
-  box-shadow: var(--elevation-lift), inset 0 0 0 1px var(--color-border-strong);
-  overflow: auto;
-}
+.schedule-picker-panel { position: relative; }
 .schedule-picker-head {
   display: flex;
+  flex-direction: row;
   align-items: center;
-  min-height: 28px;
-  padding-right: 56px;
+  justify-content: flex-start;
+  height: auto;
+  min-height: 48px;
+  flex-shrink: 0;
+  padding: 12px 88px 12px 16px;
+  border-bottom: 1px solid var(--color-border);
+  background: transparent;
+  box-shadow: none;
 }
-.schedule-picker-head h2 {
+.schedule-picker-head h1 {
   margin: 0;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 24px;
   font-weight: 700;
+  letter-spacing: 0;
+}
+.schedule-picker-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px 16px;
 }
 .schedule-picker-dismiss {
   position: absolute;
-  top: 12px;
-  right: 12px;
-  z-index: 1;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  min-height: 32px;
+  padding: 6px 10px;
   border: 0;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--color-muted);
-  font: inherit;
+  font-family: var(--font-body);
   font-size: 13px;
   line-height: 20px;
-  padding: 4px 6px;
+  font-weight: 650;
   cursor: pointer;
 }
-.schedule-picker-dismiss:hover { color: var(--color-text); }
+.schedule-picker-dismiss:hover {
+  background: var(--color-accent-subtle);
+  color: var(--color-text);
+}
 .schedule-picker-zone {
   margin: 0;
   font-size: 13px;
   line-height: 18px;
   color: var(--color-muted);
 }
-.schedule-natural input {
+.schedule-parts {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.schedule-parts label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  color: var(--color-muted);
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 650;
+}
+.schedule-parts label:nth-child(-n + 3) { grid-column: span 2; }
+.schedule-parts label:nth-child(n + 4) { grid-column: span 3; }
+.schedule-natural { display: block; }
+.schedule-natural input,
+.schedule-parts input {
   width: 100%;
+  min-width: 64px;
   height: 40px;
+  border: 0;
   border-radius: var(--radius-field);
-  box-shadow: inset 0 0 0 1px var(--color-border-strong);
+  box-shadow: inset 0 0 0 1px var(--color-border);
   background: var(--color-bg);
-  padding: 0 12px;
-  font: inherit;
+  padding: 0 10px;
   font-size: 15px;
+  line-height: 20px;
   color: var(--color-text);
 }
 .schedule-natural input::placeholder { color: var(--color-muted); }
 .schedule-quick {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-8);
+  gap: 8px;
 }
 .schedule-quick button {
+  min-height: 32px;
   border: 0;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-border) 55%, transparent);
+  border-radius: var(--radius-full);
+  background: var(--color-accent-subtle);
   color: var(--color-text);
-  font: inherit;
+  font-family: var(--font-body);
   font-size: 13px;
   line-height: 18px;
-  padding: 6px 11px;
+  font-weight: 650;
+  padding: 6px 12px;
   cursor: pointer;
 }
 .schedule-quick button:hover {
-  background: color-mix(in srgb, var(--color-border) 85%, transparent);
+  background: color-mix(in srgb, var(--color-text) 8%, var(--color-accent-subtle));
 }
 .schedule-cal {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: 8px;
 }
 .schedule-cal-nav {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-8);
+  gap: 8px;
 }
 .schedule-cal-nav p {
   margin: 0;
   font-size: 14px;
   line-height: 20px;
-  font-weight: 600;
+  font-weight: 650;
+  text-align: center;
 }
 .schedule-cal-nav button {
-  width: 28px;
-  height: 28px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-surface);
   color: var(--color-text);
-  font: inherit;
-  font-size: 18px;
-  line-height: 1;
   cursor: pointer;
 }
-.schedule-cal-nav button:hover { background: color-mix(in srgb, var(--color-border) 55%, transparent); }
+.schedule-cal-nav button:hover { background: var(--color-accent-subtle); }
 .schedule-cal-weekdays,
 .schedule-cal-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 2px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px 0;
+  justify-items: center;
 }
 .schedule-cal-weekdays span {
+  width: 36px;
   text-align: center;
   font-size: 11px;
   line-height: 16px;
+  font-weight: 650;
   color: var(--color-muted);
-  padding: 2px 0;
 }
-.schedule-cal-empty { min-height: 32px; }
+.schedule-cal-empty { width: 36px; height: 36px; }
 .schedule-cal-day {
-  min-height: 32px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--radius-full);
   background: transparent;
   color: var(--color-text);
-  font: inherit;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  text-align: center;
   cursor: pointer;
 }
-.schedule-cal-day:hover { background: color-mix(in srgb, var(--color-border) 55%, transparent); }
-.schedule-cal-day.is-today { box-shadow: inset 0 0 0 1px var(--color-border-strong); }
-.schedule-cal-day.is-selected {
+.schedule-cal-day:hover { background: var(--color-accent-subtle); }
+.schedule-cal-day.is-today { box-shadow: inset 0 0 0 1.5px var(--color-border-strong); }
+.schedule-cal-day.is-selected,
+.schedule-cal-day.is-selected:hover {
   background: var(--color-accent);
-  color: var(--color-surface);
+  color: var(--color-accent-on);
+  font-weight: 700;
+  box-shadow: none;
 }
-.schedule-cal-day.is-selected.is-today { box-shadow: none; }
+.schedule-parts-error {
+  margin: 0;
+  color: var(--color-danger-fg);
+  font-size: 13px;
+  line-height: 18px;
+}
 .schedule-picker-foot {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-12);
-  padding-top: var(--space-2);
 }
 .time-pop .time-apply {
   flex: 0 0 auto;
   width: auto;
-  height: 40px;
+  min-height: 40px;
+  height: auto;
   border-radius: var(--radius-control);
+}
+/* Atkinson draws a slash through 0. Numerals in this dialog use Verdana so 0 stays open. */
+.schedule-picker .schedule-figures,
+.schedule-picker .schedule-cal-day,
+.schedule-picker .schedule-parts input,
+.schedule-picker .schedule-natural input {
+  font-family: Verdana, ui-sans-serif, sans-serif;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+@media (forced-colors: active) {
+  .schedule-cal-day.is-selected,
+  .schedule-cal-day.is-today { outline: 2px solid CanvasText; }
 }
 .next-up {
   display: flex;

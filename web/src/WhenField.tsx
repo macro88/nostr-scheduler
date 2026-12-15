@@ -1,10 +1,18 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Button } from "@macro88/ui";
 import { formatWhen, localZoneLabel } from "./format";
 import { bestTimeUnix, browseQueueUnix, nextSlotUnix, parseNaturalWhen } from "./parseWhen";
 
 type Parts = { day: string; month: string; year: string; hour: string; minute: string };
+
+const partFields: Array<[keyof Parts, string, string]> = [
+  ["day", "Day", "time-day"],
+  ["month", "Month", "time-month"],
+  ["year", "Year", "time-year"],
+  ["hour", "Hour", "time-hour"],
+  ["minute", "Minute", "time-minute"],
+];
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -42,13 +50,34 @@ function monthLabel(year: number, monthIndex: number): string {
 
 function monthCells(year: number, monthIndex: number): Array<{ day: number | null; key: string }> {
   const first = new Date(year, monthIndex, 1);
-  const startPad = (first.getDay() + 6) % 7; // Monday-first
+  const startPad = (first.getDay() + 6) % 7;
   const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
   const cells: Array<{ day: number | null; key: string }> = [];
   for (let i = 0; i < startPad; i += 1) cells.push({ day: null, key: `pad-${i}` });
   for (let day = 1; day <= daysInMonth; day += 1) cells.push({ day, key: `d-${day}` });
   while (cells.length % 7 !== 0) cells.push({ day: null, key: `tail-${cells.length}` });
   return cells;
+}
+
+function withOpenZeros(text: string) {
+  return text.split(/(\d+)/).map((chunk, index) =>
+    /^\d+$/.test(chunk) ? (
+      <span key={`${index}-${chunk}`} className="schedule-figures">
+        {chunk}
+      </span>
+    ) : (
+      chunk
+    ),
+  );
+}
+
+function Chevron({ direction }: { direction: "prev" | "next" }) {
+  const path = direction === "prev" ? "M10 3 5 8l5 5" : "M6 3l5 5-5 5";
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <path d={path} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
 }
 
 export function WhenField({
@@ -71,6 +100,7 @@ export function WhenField({
   const [parts, setParts] = useState<Parts>(() => partsFrom(value));
   const [natural, setNatural] = useState("");
   const [naturalError, setNaturalError] = useState<string | null>(null);
+  const [partsError, setPartsError] = useState<string | null>(null);
   const [viewYear, setViewYear] = useState(() => new Date(value * 1000).getFullYear());
   const [viewMonth, setViewMonth] = useState(() => new Date(value * 1000).getMonth());
 
@@ -81,6 +111,7 @@ export function WhenField({
     setViewMonth(Number(next.month) - 1);
     setNatural("");
     setNaturalError(null);
+    setPartsError(null);
   };
 
   useLayoutEffect(() => {
@@ -88,21 +119,12 @@ export function WhenField({
     const dialog = dialogRef.current;
     if (!dialog) return;
     if (!dialog.open) dialog.showModal();
-  }, [open]);
-
-  useEffect(() => {
-    if (!open) return;
-    const dialog = dialogRef.current;
+    dialog.querySelector<HTMLElement>("[data-testid=time-day]")?.focus();
     const onClose = () => setOpen(false);
-    dialog?.addEventListener("close", onClose);
-    const focusable = () =>
-      dialog
-        ? [...dialog.querySelectorAll<HTMLElement>("button, [href], input, select, textarea")].filter((node) => !node.hasAttribute("disabled"))
-        : [];
-    focusable().find((node) => node.dataset.testid === "time-natural")?.focus() ?? focusable()[0]?.focus();
+    dialog.addEventListener("close", onClose);
     return () => {
-      dialog?.removeEventListener("close", onClose);
-      if (dialog?.open) dialog.close();
+      dialog.removeEventListener("close", onClose);
+      if (dialog.open) dialog.close();
       buttonRef.current?.focus();
     };
   }, [open]);
@@ -114,7 +136,10 @@ export function WhenField({
 
   const apply = () => {
     const next = unixFromParts(parts, value);
-    if (next == null) return;
+    if (next == null) {
+      setPartsError("Use a real date and time.");
+      return;
+    }
     onChange(next);
     close();
   };
@@ -132,11 +157,31 @@ export function WhenField({
     adoptUnix(parsed);
   };
 
+  const editPart = (name: keyof Parts, raw: string) => {
+    setPartsError(null);
+    setParts((current) => ({ ...current, [name]: raw }));
+    const yearText = name === "year" ? raw : parts.year;
+    const month = Number(name === "month" ? raw : parts.month);
+    if (!/^\d{4}$/.test(yearText) || month < 1 || month > 12) return;
+    if (name !== "month" && name !== "year") return;
+    setViewYear(Number(yearText));
+    setViewMonth(month - 1);
+  };
+
   const pickDay = (day: number) => {
-    setParts((current) => {
-      const next = { ...current, day: pad(day), month: pad(viewMonth + 1), year: String(viewYear) };
-      return next;
-    });
+    setPartsError(null);
+    setParts((current) => ({
+      ...current,
+      day: pad(day),
+      month: pad(viewMonth + 1),
+      year: String(viewYear),
+    }));
+  };
+
+  const shiftMonth = (delta: number) => {
+    const next = new Date(viewYear, viewMonth + delta, 1);
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
   };
 
   const selectedDay = Number(parts.day);
@@ -144,6 +189,7 @@ export function WhenField({
   const selectedYear = Number(parts.year);
   const today = new Date();
   const cells = monthCells(viewYear, viewMonth);
+  const pending = unixFromParts(parts, value) ?? value;
 
   return (
     <div className="when-field">
@@ -186,122 +232,136 @@ export function WhenField({
               className="time-pop schedule-picker"
               aria-labelledby={titleId}
               data-testid="time-picker"
-              onCancel={(event) => {
-                event.preventDefault();
-                close();
-              }}
+              closedby="any"
               onClick={(event) => {
-                if (event.target === dialogRef.current) close();
+                if ("closedBy" in HTMLDialogElement.prototype) return;
+                const dialog = dialogRef.current;
+                if (!dialog || event.target !== dialog) return;
+                const rect = dialog.getBoundingClientRect();
+                const inside =
+                  event.clientX >= rect.left &&
+                  event.clientX <= rect.right &&
+                  event.clientY >= rect.top &&
+                  event.clientY <= rect.bottom;
+                if (!inside) close();
               }}
             >
               <div className="schedule-picker-panel">
-                <button type="button" className="schedule-picker-dismiss" data-testid="time-close" onClick={close}>
-                  Close
-                </button>
                 <header className="schedule-picker-head">
-                  <h2 id={titleId}>Schedule</h2>
+                  <h1 id={titleId}>Schedule</h1>
                 </header>
-                <p className="schedule-zone schedule-picker-zone" data-testid="picker-zone">
-                  {localZoneLabel(unixFromParts(parts, value) ?? value)}
-                </p>
-                <label className="schedule-natural">
-                  <span className="sr">When</span>
-                  <input
-                    data-testid="time-natural"
-                    type="text"
-                    autoComplete="off"
-                    spellCheck={false}
-                    placeholder="tomorrow at 9am"
-                    value={natural}
-                    onChange={(event) => {
-                      setNatural(event.target.value);
-                      if (naturalError) setNaturalError(null);
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        tryNatural();
-                      }
-                    }}
-                  />
-                </label>
-                {naturalError ? (
-                  <p className="hint" role="status" data-testid="time-natural-error">
-                    {naturalError}
-                  </p>
-                ) : null}
-                <div className="schedule-quick" role="group" aria-label="Quick times">
-                  <button type="button" data-testid="time-next-slot" onClick={() => adoptUnix(nextSlotUnix())}>
-                    Next slot
-                  </button>
-                  <button type="button" data-testid="time-browse-queue" onClick={() => adoptUnix(browseQueueUnix())}>
-                    Browse queue
-                  </button>
-                  <button type="button" data-testid="time-best" onClick={() => adoptUnix(bestTimeUnix())}>
-                    Best time
-                  </button>
-                </div>
-                <div className="schedule-cal" data-testid="time-calendar">
-                  <div className="schedule-cal-nav">
-                    <button
-                      type="button"
-                      aria-label="Previous month"
-                      data-testid="time-cal-prev"
-                      onClick={() => {
-                        const next = new Date(viewYear, viewMonth - 1, 1);
-                        setViewYear(next.getFullYear());
-                        setViewMonth(next.getMonth());
-                      }}
-                    >
-                      ‹
-                    </button>
-                    <p data-testid="time-cal-label">{monthLabel(viewYear, viewMonth)}</p>
-                    <button
-                      type="button"
-                      aria-label="Next month"
-                      data-testid="time-cal-next"
-                      onClick={() => {
-                        const next = new Date(viewYear, viewMonth + 1, 1);
-                        setViewYear(next.getFullYear());
-                        setViewMonth(next.getMonth());
-                      }}
-                    >
-                      ›
-                    </button>
-                  </div>
-                  <div className="schedule-cal-weekdays" aria-hidden="true">
-                    {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((label) => (
-                      <span key={label}>{label}</span>
+                <div className="schedule-picker-body">
+                  <div className="schedule-parts" role="group" aria-label="Date and time">
+                    {partFields.map(([name, label, test]) => (
+                      <label key={name}>
+                        <span>{label}</span>
+                        <input
+                          data-testid={test}
+                          autoFocus={name === "day"}
+                          inputMode="numeric"
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={parts[name]}
+                          onChange={(event) => editPart(name, event.target.value)}
+                          onKeyDown={(event) => {
+                            if (event.key !== "Enter") return;
+                            event.preventDefault();
+                            apply();
+                          }}
+                        />
+                      </label>
                     ))}
                   </div>
-                  <div className="schedule-cal-grid" role="grid" aria-label={monthLabel(viewYear, viewMonth)}>
-                    {cells.map((cell) => {
-                      if (cell.day == null) return <span key={cell.key} className="schedule-cal-empty" />;
-                      const isSelected =
-                        cell.day === selectedDay && viewMonth === selectedMonth && viewYear === selectedYear;
-                      const isToday =
-                        cell.day === today.getDate() && viewMonth === today.getMonth() && viewYear === today.getFullYear();
-                      return (
-                        <button
-                          key={cell.key}
-                          type="button"
-                          role="gridcell"
-                          className={`schedule-cal-day${isSelected ? " is-selected" : ""}${isToday ? " is-today" : ""}`}
-                          aria-pressed={isSelected}
-                          aria-label={`${cell.day} ${monthLabel(viewYear, viewMonth)}`}
-                          onClick={() => pickDay(cell.day!)}
-                        >
-                          {cell.day}
-                        </button>
-                      );
-                    })}
+                  <button type="button" className="schedule-picker-dismiss" data-testid="time-close" onClick={close}>
+                    Close
+                  </button>
+                  <p className="schedule-zone schedule-picker-zone" data-testid="picker-zone">
+                    {withOpenZeros(localZoneLabel(pending))}
+                  </p>
+                  <label className="schedule-natural">
+                    <span className="sr">When</span>
+                    <input
+                      data-testid="time-natural"
+                      type="text"
+                      autoComplete="off"
+                      spellCheck={false}
+                      placeholder="tomorrow at 9am"
+                      value={natural}
+                      onChange={(event) => {
+                        setNatural(event.target.value);
+                        if (naturalError) setNaturalError(null);
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key !== "Enter") return;
+                        event.preventDefault();
+                        tryNatural();
+                      }}
+                    />
+                  </label>
+                  {naturalError ? (
+                    <p className="hint" role="status" data-testid="time-natural-error">
+                      {naturalError}
+                    </p>
+                  ) : null}
+                  <div className="schedule-quick" role="group" aria-label="Quick times">
+                    <button type="button" data-testid="time-next-slot" onClick={() => adoptUnix(nextSlotUnix())}>
+                      Next slot
+                    </button>
+                    <button type="button" data-testid="time-browse-queue" onClick={() => adoptUnix(browseQueueUnix())}>
+                      Browse queue
+                    </button>
+                    <button type="button" data-testid="time-best" onClick={() => adoptUnix(bestTimeUnix())}>
+                      Best time
+                    </button>
                   </div>
+                  <div className="schedule-cal" data-testid="time-calendar">
+                    <div className="schedule-cal-nav">
+                      <button type="button" aria-label="Previous month" data-testid="time-cal-prev" onClick={() => shiftMonth(-1)}>
+                        <Chevron direction="prev" />
+                      </button>
+                      <p data-testid="time-cal-label">{withOpenZeros(monthLabel(viewYear, viewMonth))}</p>
+                      <button type="button" aria-label="Next month" data-testid="time-cal-next" onClick={() => shiftMonth(1)}>
+                        <Chevron direction="next" />
+                      </button>
+                    </div>
+                    <div className="schedule-cal-weekdays" aria-hidden="true">
+                      {["Mo", "Tu", "We", "Th", "Fr", "Sa", "Su"].map((label) => (
+                        <span key={label}>{label}</span>
+                      ))}
+                    </div>
+                    <div className="schedule-cal-grid" role="grid" aria-label={monthLabel(viewYear, viewMonth)}>
+                      {cells.map((cell) => {
+                        if (cell.day == null) return <span key={cell.key} className="schedule-cal-empty" />;
+                        const isSelected = cell.day === selectedDay && viewMonth === selectedMonth && viewYear === selectedYear;
+                        const isToday = cell.day === today.getDate() && viewMonth === today.getMonth() && viewYear === today.getFullYear();
+                        return (
+                          <button
+                            key={cell.key}
+                            type="button"
+                            role="gridcell"
+                            className={`schedule-cal-day${isSelected ? " is-selected" : ""}${isToday ? " is-today" : ""}`}
+                            aria-pressed={isSelected}
+                            aria-current={isToday ? "date" : undefined}
+                            aria-label={`${cell.day} ${monthLabel(viewYear, viewMonth)}`}
+                            onClick={() => pickDay(cell.day as number)}
+                          >
+                            {cell.day}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  {partsError ? (
+                    <p className="schedule-parts-error" role="status">
+                      {partsError}
+                    </p>
+                  ) : null}
+                  <footer className="schedule-picker-foot">
+                    <Button type="button" variant="primary" className="time-apply" data-testid="time-apply" onClick={apply}>
+                      Use this time
+                    </Button>
+                  </footer>
                 </div>
-                <footer className="schedule-picker-foot">
-                  <Button type="button" variant="primary" className="time-apply" data-testid="time-apply" onClick={apply}>
-                    Use this time
-                  </Button>
-                </footer>
               </div>
             </dialog>,
             document.body,

@@ -94,14 +94,15 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ## R3 — Schedule picker redesign
 
-- [ ] Depends on: R2
-- [ ] Files: schedule/when modal components + CSS
-- [ ] One change: Modern calendar and modal (item 7). Compact, calm, Typefully/Postiz-class. Fix struck-through zeros (font). Corner Close. No Day/Month/Year/Hour/Minute strip regression.
-- [ ] Result you see: Opening When feels contemporary.
-- [ ] Verification
-  - [ ] Unit: schedule parse helpers if any
-  - [ ] Live: open When → modal → pick day → Use this time → Close path without Sign & schedule. Pass if calendar does not read as default 2002 widget
-  - [ ] Perf: modal open <100ms from click to painted (CDP timestamp); fail if >250ms on laptop
+- [x] Depends on: R2
+- [x] Files: `web/src/WhenField.tsx`, schedule dialog CSS in `web/src/theme/layout.css`, `test/parse-when.test.ts`
+- [x] One change: Modern calendar and modal (item 7). Compact, calm, Typefully/Postiz-class. Fix struck-through zeros (font). Corner Close. No Day/Month/Year/Hour/Minute strip regression.
+- [x] Result you see: Opening When feels contemporary.
+- [x] Verification
+  - [x] Unit: schedule parse helpers if any
+  - [x] Live: open When → modal → pick day → Use this time → Close path without Sign & schedule. Pass if calendar does not read as default 2002 widget
+  - [x] Perf: modal open <100ms from click to painted (CDP timestamp); fail if >250ms on laptop
+- Evidence, 2026-12-15, production UI at `http://127.0.0.1:4287`, profile Desk, tour storage marked done. Desktop 1280×800 and phone 390×800. Opening When paints a 16px-radius Schedule card. The title sits 16px from the left. Close sits 8px from the top and right. Day, Month, Year, Hour, and Minute stay above the calendar, and focus lands on Day. Choosing 20 December filled those fields with 20, 12, 2026, 19, 44 and pressed that day. The 15th kept a 1.5px ring. Use this time set When to "Sun 20 Dec, 19:44" and returned focus there. Close, and Escape, left that time and removed the dialog. Sign & schedule was not used. Zeros in the zone, the month label, and the day numbers use Verdana, so 10, 20, 30, and UTC+08:00 stay open. At 390px the dialog is 358px wide with 16px side inset, the inputs are 103px and 159px, labels do not overlap, and the page width stays 390px. `vitest run test/parse-when.test.ts` passed, 6 tests. Click to a painted dialog with 31 day cells, 5 runs: 17.5, 23.8, 19.1, 18.1, and 18.6 ms. Median 18.6 ms, range 17.5 to 23.8. No long task during those opens. A discarded profile around one extra open recorded showModal at 3 ms of self time. The wait is one frame on a 10-core machine. Playwright did not run; port 4173 was already serving another build.
 - **Review-gated:** yes
 
 ---
