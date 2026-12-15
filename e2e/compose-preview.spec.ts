@@ -43,17 +43,49 @@ test("typing updates the preview, and schedule clears it with the editor", async
   const beside = await page.evaluate(() => {
     const editor = document.querySelector("[data-testid='note-text']");
     const preview = document.querySelector("[data-testid='compose-preview']");
+    const phone = document.querySelector("[data-testid='mobile-preview-phone']");
+    const card = document.querySelector("[data-testid='note-preview-card']");
+    const name = document.querySelector(".note-preview-name");
+    const handle = document.querySelector(".note-preview-handle");
+    const engagement = document.querySelector("[data-testid='preview-engagement']");
     const foot = document.querySelector(".composer-foot");
-    if (!(editor instanceof HTMLElement) || !(preview instanceof HTMLElement) || !(foot instanceof HTMLElement)) return null;
+    const rail = document.querySelector(".queue-pane");
+    if (
+      !(editor instanceof HTMLElement) ||
+      !(preview instanceof HTMLElement) ||
+      !(phone instanceof HTMLElement) ||
+      !(card instanceof HTMLElement) ||
+      !(name instanceof HTMLElement) ||
+      !(handle instanceof HTMLElement) ||
+      !(engagement instanceof HTMLElement) ||
+      !(foot instanceof HTMLElement) ||
+      !(rail instanceof HTMLElement)
+    ) {
+      return null;
+    }
     const editorBox = editor.getBoundingClientRect();
     const previewBox = preview.getBoundingClientRect();
+    const phoneBox = phone.getBoundingClientRect();
+    const cardBox = card.getBoundingClientRect();
     const footBox = foot.getBoundingClientRect();
+    const railBox = rail.getBoundingClientRect();
     return {
-      previewLeft: previewBox.left,
-      editorRight: editorBox.right,
-      previewTop: previewBox.top,
-      editorTop: editorBox.top,
+      previewW: previewBox.width,
+      previewH: previewBox.height,
+      phoneW: phoneBox.width,
+      phoneH: phoneBox.height,
+      cardW: cardBox.width,
+      cardH: cardBox.height,
       editorWidth: editor.offsetWidth,
+      editorHeight: editor.offsetHeight,
+      editorRight: editorBox.right,
+      previewLeft: previewBox.left,
+      railLeft: railBox.left,
+      overlap: Math.max(0, Math.min(editorBox.right, previewBox.right) - Math.max(editorBox.left, previewBox.left)) *
+        Math.max(0, Math.min(editorBox.bottom, previewBox.bottom) - Math.max(editorBox.top, previewBox.top)),
+      name: name.textContent,
+      handle: handle.textContent,
+      engagement: engagement.textContent?.replace(/\s+/g, " ").trim(),
       footBottom: footBox.bottom,
       innerHeight: window.innerHeight,
       horizontal: document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -61,15 +93,30 @@ test("typing updates the preview, and schedule clears it with the editor", async
   });
   expect(beside).not.toBeNull();
   expect(beside?.editorWidth).toBe(720);
-  expect(beside?.previewLeft ?? 0).toBeGreaterThanOrEqual((beside?.editorRight ?? 0) - 1);
-  expect(Math.abs((beside?.previewTop ?? 0) - (beside?.editorTop ?? 0))).toBeLessThanOrEqual(8);
+  expect(beside?.editorHeight ?? 0).toBeGreaterThanOrEqual(320);
+  expect(beside?.previewW ?? 0).toBeGreaterThan(200);
+  expect(beside?.previewH ?? 0).toBeGreaterThan(300);
+  expect(beside?.phoneW ?? 0).toBeGreaterThan(180);
+  expect(beside?.phoneH ?? 0).toBeGreaterThan(360);
+  expect(beside?.cardW ?? 0).toBeGreaterThan(140);
+  expect(beside?.cardH ?? 0).toBeGreaterThan(40);
+  expect(beside?.previewLeft ?? 0).toBeGreaterThanOrEqual(beside?.editorRight ?? 9999);
+  expect(beside?.railLeft ?? 0).toBeGreaterThanOrEqual(beside?.editorRight ?? 9999);
+  expect(beside?.overlap).toBe(0);
+  expect(beside?.name).toBeTruthy();
+  expect(beside?.handle?.startsWith("@")).toBe(true);
+  expect(beside?.engagement).toContain("54");
+  expect(beside?.engagement).toContain("1.2K");
   expect(beside?.footBottom ?? 9999).toBeLessThanOrEqual(beside?.innerHeight ?? 0);
   expect(beside?.horizontal).toBe(0);
-  await expect(page.getByRole("complementary", { name: "Upcoming" })).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Mobile Preview" })).toBeVisible();
   await expect(page.getByTestId("drafts-desk")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Drafts" })).toBeVisible();
+  await expect(page.getByTestId("new-draft")).toBeVisible();
 
   await page.getByTestId("kind-thread").click();
   await page.getByTestId("thread-part").nth(0).fill("Root line");
+  await page.getByTestId("add-part").click();
   await page.getByTestId("thread-part").nth(1).fill("Next line");
   await expect(page.getByTestId("preview-line")).toHaveText(["Root line", "Next line"]);
 
@@ -79,18 +126,21 @@ test("typing updates the preview, and schedule clears it with the editor", async
 
   await page.setViewportSize({ width: 390, height: 844 });
   const stacked = await page.evaluate(() => {
-    const editor = document.querySelector("[data-testid='reply-text']");
+    const editor = document.querySelector("[data-testid='note-text']") ?? document.querySelector("[data-testid='reply-text']");
     const preview = document.querySelector("[data-testid='compose-preview']");
     if (!(editor instanceof HTMLElement) || !(preview instanceof HTMLElement)) return null;
     const editorBox = editor.getBoundingClientRect();
     const previewBox = preview.getBoundingClientRect();
     return {
-      previewTop: previewBox.top,
+      previewW: previewBox.width,
+      previewH: previewBox.height,
       editorBottom: editorBox.bottom,
+      previewTop: previewBox.top,
       horizontal: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     };
   });
-  expect(stacked?.previewTop ?? 0).toBeGreaterThanOrEqual((stacked?.editorBottom ?? 0) - 1);
+  expect(stacked?.previewW ?? 0).toBeGreaterThan(160);
+  expect(stacked?.previewH ?? 0).toBeGreaterThan(200);
   expect(stacked?.horizontal).toBe(0);
 
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -105,7 +155,9 @@ test("typing updates the preview, and schedule clears it with the editor", async
   await page.getByTestId("save-draft").click();
   await expect(page.getByText("Scheduled locally for")).toBeVisible();
   await expect(page.getByTestId("note-text")).toHaveValue("");
-  await expect(page.getByTestId("preview-line")).toHaveCount(0);
+  await expect(page.getByTestId("preview-line")).toHaveCount(1);
+  await expect(page.getByTestId("preview-line")).toHaveText("");
+  await expect(page.getByTestId("mobile-preview-phone")).toBeVisible();
   await expect(page.getByTestId("draft-row")).toHaveCount(0);
 });
 

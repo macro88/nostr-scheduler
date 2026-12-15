@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
+import { goToSection } from "./nav.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 
 const dataDir = "e2e/run";
@@ -42,7 +43,7 @@ async function items(page: Page, profileId = "desk") {
 async function openCompose(page: Page, signer: { npub: string; pubkey: string }) {
   profileFile(signer);
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await expect(page.getByTestId("note-text")).toBeVisible();
 }
 
@@ -132,8 +133,8 @@ test("a late result does not clear a newer edit", async ({ page }) => {
   const sentence = "Original sentence";
   await page.getByTestId("note-text").fill(sentence);
   await page.getByTestId("save-draft").click();
-  await page.getByTestId("nav-sign").click();
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "sign");
+  await goToSection(page, "compose");
   await page.getByTestId("note-text").fill(`${sentence} plus`);
   await page.waitForTimeout(2500);
   await expect(page.getByText("Scheduled locally for")).toHaveCount(0);
@@ -206,7 +207,7 @@ test("a late result does not clear an edit on another profile", async ({ page })
     await route.continue();
   });
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await page.getByTestId("note-text").fill("Desk sentence");
   await page.getByTestId("save-draft").click();
   await page.getByTestId("profile").click();
@@ -347,6 +348,7 @@ test("a lost thread response retries the same snapshot once", async ({ page }) =
   await openCompose(page, signer);
   await page.getByTestId("kind-thread").click();
   await page.getByTestId("thread-part").nth(0).fill("Root line");
+  await page.getByTestId("add-part").click();
   await page.getByTestId("thread-part").nth(1).fill("Reply line");
   await page.getByTestId("save-draft").click();
   if ((await page.getByTestId("schedule-unknown").count()) > 0) {

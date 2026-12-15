@@ -303,12 +303,14 @@ test("profile setup covers the form, the opt-in, and removal", async ({ page }) 
   await page.goto("/");
   await emptyProfiles(page);
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Your identity" })).toBeVisible();
-  await expect(page.getByText("Set up a profile")).toBeVisible();
+  await expect(page.getByTestId("setup-start")).toBeFocused();
+  await expect(page.getByRole("heading", { name: "Scheduler" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
   await expect(page.getByLabel("Criteria file")).toHaveCount(0);
   await shots(page, "first-run-empty");
   await axe(page, "first run");
+  await page.getByTestId("setup-start").click();
+  await expect(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
 
   await page.getByLabel("Profile name").fill("Desk");
   await page.getByLabel("Public identity (npub)").fill("hello");
@@ -344,8 +346,7 @@ test("profile setup covers the form, the opt-in, and removal", async ({ page }) 
   await page.getByLabel("Public identity (npub)").fill(signer.npub);
   await expect(page.getByTestId("npub-settled")).toBeVisible();
   await page.getByTestId("setup-continue").click();
-  await expect(page.getByRole("heading", { name: "Signing method" })).toBeFocused();
-  await page.getByTestId("setup-continue").click();
+  await page.getByTestId("save-profile").click();
   const signerGroup = page.getByRole("radiogroup", { name: "Signing method" });
   await expect(signerGroup).toHaveAttribute("aria-invalid", "true");
   await expect(signerGroup).toHaveAttribute("aria-describedby", "signer-kind-error");
@@ -355,9 +356,22 @@ test("profile setup covers the form, the opt-in, and removal", async ({ page }) 
   await expect(page.getByLabel("Bunker link")).toHaveCount(0);
   await page.getByRole("radio", { name: "Browser extension" }).click();
   await expect(page.getByTestId("signer-status")).toHaveText("Not connected yet. It will be used later, on Sign.");
-  await page.getByTestId("setup-continue").click();
-  await expect(page.getByRole("heading", { name: "Local setup" })).toBeFocused();
-  await page.getByText("Relay settings", { exact: true }).click();
+  await expect(page.getByText("Relays can be set after save.")).toBeVisible();
+  await expect(page.getByText("Relay settings", { exact: true })).toHaveCount(0);
+  const savePaint = await page.getByTestId("save-profile").evaluate((node) => {
+    const probe = document.createElement("span");
+    document.body.append(probe);
+    probe.style.color = "var(--color-accent)";
+    const accent = getComputedStyle(probe).color;
+    probe.remove();
+    return { background: getComputedStyle(node).backgroundColor, accent };
+  });
+  expect(savePaint.background).toBe(savePaint.accent);
+  await page.getByTestId("save-profile").click();
+  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+  await page.getByTestId("profile").click();
+  await page.getByTestId("manage-profiles").click();
+  await expect(page.getByTestId("profile-settings")).toBeVisible();
 
   await page.getByRole("textbox", { name: "Relay", exact: true }).fill("https://nope.example");
   await page.getByTestId("add-relay").click();
@@ -421,21 +435,8 @@ test("profile setup covers the form, the opt-in, and removal", async ({ page }) 
   await expect(page.getByTestId("relay-row")).toContainText(url);
   await shots(page, "relays-loopback");
   await shots(page, "first-run-filled");
-  const savePaint = await page.getByTestId("save-profile").evaluate((node) => {
-    const probe = document.createElement("span");
-    document.body.append(probe);
-    probe.style.color = "var(--color-accent)";
-    const accent = getComputedStyle(probe).color;
-    probe.remove();
-    return { background: getComputedStyle(node).backgroundColor, accent };
-  });
-  expect(savePaint.background).toBe(savePaint.accent);
   await page.getByTestId("save-profile").click();
-  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
-
-  await page.getByTestId("profile").click();
-  await page.getByTestId("manage-profiles").click();
-  await expect(page.getByTestId("profile-settings")).toBeVisible();
+  await expect(page.getByTestId("relay-row")).toContainText(url);
   await page.getByLabel("Criteria file").fill("missing.md");
   await page.getByLabel("Criteria file").blur();
   await expect(page.getByText("No file at missing.md. Copy examples/criteria/example-profile.md to that path and set profile_id to desk.")).toBeVisible();
@@ -552,9 +553,9 @@ test("profile setup covers the form, the opt-in, and removal", async ({ page }) 
   await shots(page, "remove-notes", "sheet");
   await grab(page, "remove-one-sheet");
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove profile" }).click();
-  await expect(page.locator("#section-title")).toBeFocused();
+  await expect(page.getByTestId("setup-start")).toBeFocused();
   await grab(page, "remove-one-after");
-  await expect(page.getByRole("heading", { name: "Your identity" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Scheduler" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
   await shots(page, "first-run-return");
 
@@ -569,7 +570,7 @@ test("profile setup covers the form, the opt-in, and removal", async ({ page }) 
   await expect(page.getByRole("alertdialog")).toBeVisible();
   await grab(page, "remove-one-sheet");
   await page.getByRole("alertdialog").getByRole("button", { name: "Remove profile" }).click();
-  await expect(page.locator("#section-title")).toBeFocused();
+  await expect(page.getByTestId("setup-start")).toBeFocused();
   await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
   await grab(page, "remove-one-after");
 

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type Profile } from "./api";
 import { loadAuthSession, LoginPanel } from "./login";
 import { ProfileLinks, type ProfileLinkList } from "./link-profile";
@@ -21,13 +21,14 @@ import { ProfileSettings } from "./screens/ProfileSettings";
 import { Sign } from "./screens/Sign";
 import { Team } from "./screens/Team";
 import { useTheme } from "./theme/mode";
-import { Toaster } from "./toasts";
+import { notifySuccess, Toaster } from "./toasts";
 import { GuidedTour } from "./GuidedTour";
 import {
   TOUR_STEPS,
   activeStep,
   readTourRecord,
   reduceTour,
+  takeProfileSavedToast,
   tourRecordFromState,
   tourStateFromRecord,
   writeTourRecord,
@@ -60,7 +61,7 @@ export function App() {
     retry: false,
   });
   const [profileId, setProfileId] = useState("");
-  const [view, setView] = useState<View>("dashboard");
+  const [view, setView] = useState<View>("compose");
   const [shortcuts, setShortcuts] = useState(() => readShortcutsEnabled(typeof localStorage === "undefined" ? null : localStorage));
   const [menuOpen, setMenuOpen] = useState(false);
   const [manage, setManage] = useState(false);
@@ -216,6 +217,12 @@ export function App() {
   }, [tour]);
 
   useEffect(() => {
+    if (tour.status !== "done" && tour.status !== "skipped") return;
+    if (!takeProfileSavedToast()) return;
+    notifySuccess("Profile saved.");
+  }, [tour.status]);
+
+  useEffect(() => {
     if (!tourHostReady || tour.status !== "pending") return;
     let timeout = 0;
     const frame = window.requestAnimationFrame(() => {
@@ -229,7 +236,7 @@ export function App() {
     };
   }, [tour.status, tourHostReady]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!tourStep) return;
     if (tourStep.view) openView(tourStep.view);
     setManage(tourStep.manage === true);
@@ -332,7 +339,9 @@ export function App() {
       <Toaster />
       <header>
         <div className="brand-row">
-          <span className="wordmark" data-tour="welcome">Scheduler</span>
+          <div className="brand-cluster">
+            <span className="wordmark" data-tour="welcome">Scheduler</span>
+          </div>
           {ready && !repair ? (
           <div className="header-tools">
           <button
@@ -421,7 +430,7 @@ export function App() {
         ) : null}
         </div>
         {ready && !repair ? (
-        <nav aria-label="Sections" className="section-nav">
+        <nav id="section-nav" aria-label="Sections" className="section-nav">
           <div className="nav-primary" role="presentation">
             {primaryViews.map((name) => (
               <button
@@ -463,7 +472,7 @@ export function App() {
           onSkip={() => dispatchTour("skip")}
         />
       ) : null}
-      <main inert={tourHostReady && tour.status === "active"}>
+      <main inert={tourHostReady && tour.status === "active" && tourStep?.id !== "thread"}>
         {repair && selected ? (
           <FirstRun
             profile={selected}
@@ -479,7 +488,7 @@ export function App() {
         ) : null}
         {!ready ? (
           <FirstRun
-            initialNpub={links.data?.enforced && auth.data?.authenticated ? auth.data.npub : undefined}
+            initialNpub={auth.data?.authenticated ? auth.data.npub : undefined}
             onSaved={(id) => {
               setProfileId(id);
               setView("compose");
@@ -515,6 +524,7 @@ export function App() {
               profile={selected}
               active={!repair && !manage && view === "compose"}
               headingId={!repair && !manage && view === "compose" ? "section-title" : undefined}
+              tourStep={tourStep?.id}
               onRepair={() => setRepair(true)}
               onViewQueue={() => setView("calendar")}
             />

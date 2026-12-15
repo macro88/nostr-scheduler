@@ -178,7 +178,7 @@ test("keyboard approve, reject with undo, and schedule", async ({ page }) => {
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByTestId("suggestion").filter({ hasText: "Undo note" })).toBeVisible();
 
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await page.getByTestId("note-text").fill("Scheduled from the keyboard");
   await page.keyboard.press("Control+Enter");
   await expect(page.getByTestId("note-text")).toBeFocused();
@@ -209,7 +209,7 @@ test("empty, loading, and error states", async ({ page }) => {
   await expect(page.getByTestId("empty")).toContainText("No notes in the queue.");
   await goToSection(page, "log");
   await expect(page.getByTestId("empty")).toContainText("Nothing has been sent yet.");
-  await page.getByTestId("nav-sign").click();
+  await goToSection(page, "sign");
   await expect(page.getByTestId("empty")).toContainText("Nothing is waiting to be signed.");
 
   itemsMode = "slow";
@@ -297,7 +297,7 @@ test("discarding a queued item asks first and escape returns to discard", async 
     profileId: "demo",
     draft: { type: "note", content: "Queued for discard", proposedFireAt: fireAt },
   });
-  await page.getByTestId("nav-sign").click();
+  await goToSection(page, "sign");
   await page.getByTestId("sign-browser").click();
   await expect(page.getByTestId("sign-status")).toContainText("Queued");
   await goToSection(page, "calendar");
@@ -386,7 +386,7 @@ test("the time picker traps focus and returns it on escape", async ({ page }) =>
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await page.getByTestId("schedule").click();
   await expect(page.getByTestId("time-day")).toBeFocused();
   await page.keyboard.press("Shift+Tab");
@@ -403,7 +403,7 @@ test("the composer shows one live preview and keeps the shortcut off the page", 
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
   await clear(page);
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await expect(page.getByText("Control or Command and Enter schedules.")).toHaveCount(0);
   await expect(page.getByText("Control or Command and Enter signs and schedules.")).toHaveCount(0);
   await page.getByTestId("note-text").fill("draft line for the queue");
@@ -481,7 +481,7 @@ test("narrow screens keep navigation and queue controls reachable", async ({ pag
   await page.goto("/");
   for (const name of ["dashboard", "inbox", "compose", "board", "calendar", "log", "sign", "outliers", "research", "performance"]) await expectInView(page, `nav-${name}`);
   await goToSection(page, "calendar");
-  for (const name of ["prev", "view-week", "view-day", "next", "publish-due"]) await expectInView(page, name);
+  for (const name of ["prev", "view-week", "view-day", "next", "queue-today", "queue-zone"]) await expectInView(page, name);
   await relay.stop();
 });
 
@@ -491,7 +491,7 @@ test("a toast does not cover schedule", async ({ page }) => {
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await page.getByTestId("note-text").fill("Short note");
   await page.getByTestId("save-draft").click();
   await expect(page.locator("[data-sonner-toast]")).toBeVisible();
@@ -511,7 +511,7 @@ test("the time control uses a 24-hour British date and refuses the past", async 
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await expect(page.getByTestId("schedule")).toHaveText(/\w{3} \d{1,2} \w{3}, \d{2}:\d{2}/);
   await page.getByTestId("schedule").click();
   await page.getByTestId("time-hour").press("ArrowUp");
@@ -546,7 +546,7 @@ test("the time picker stays inside the viewport", async ({ page }) => {
   const url = await relay.start();
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   for (const size of [
     { width: 1280, height: 800 },
     { width: 390, height: 800 },
@@ -634,7 +634,7 @@ test("a pasted private key blocks the composer until it is removed", async ({ pa
   profileFile(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }), url);
   await page.goto("/");
   await clear(page);
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   const pasted = "nsec1notarealkeyxxxxxxxx";
   await page.getByTestId("note-text").fill(`see ${pasted} in the note`);
   const alert = page.getByTestId("private-key-alert");
@@ -687,7 +687,7 @@ test("a pasted private key blocks the composer until it is removed", async ({ pa
   const noteField = page.getByTestId("note-text");
   await expect.poll(async () => {
     const paint = await fieldPaint(noteField);
-    return paint.outlineColor === paint.focus && paint.borderColor !== paint.danger && paint.outlineWidth === "2px";
+    return paint.outlineStyle === "none" && paint.borderColor !== paint.danger;
   }).toBe(true);
   await expect(page.getByTestId("save-draft")).toBeEnabled();
   await expect(page.getByRole("button", { name: "Save without scheduling" })).toBeEnabled();

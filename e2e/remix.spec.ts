@@ -186,7 +186,7 @@ test("remix an outlier into a draft, then schedule and sign without publishing",
     return items.find((item) => item.preview === "A hot public note, in my voice") ?? null;
   });
   if (afterSchedule?.status === "approved") {
-    await page.getByTestId("nav-sign").click();
+    await goToSection(page, "sign");
     await page.getByTestId("sign-browser").click();
     await expect(page.getByTestId("sign-status")).toContainText("Queued");
   } else {
@@ -200,9 +200,10 @@ test("remix an outlier into a draft, then schedule and sign without publishing",
   });
   expect(after).toMatchObject({ status: "queued" });
   expect(relay.storedIds()).toEqual([]);
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await expect(page.getByTestId("draft-row")).toHaveCount(0);
-  await expect(page.getByRole("complementary", { name: "Upcoming" })).toContainText("A hot public note, in my voice");
+  await page.getByTestId("view-queue").click();
+  await expect(page.getByText("A hot public note, in my voice")).toBeVisible();
   await page.screenshot({ path: "/opt/cursor/artifacts/remix-queued-not-sent.png", animations: "disabled" });
   await relay.stop();
 });

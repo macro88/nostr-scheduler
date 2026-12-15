@@ -43,7 +43,9 @@ test("saved drafts open in compose, update in place, and leave when scheduled", 
   await page.goto("/");
   await page.getByTestId("nav-compose").click();
   await expect(page.getByTestId("drafts-empty")).toHaveText("No saved drafts.");
-  await expect(page.getByRole("complementary", { name: "Upcoming" }).getByText("No notes in the queue.")).toBeVisible();
+  await expect(page.getByRole("complementary", { name: "Drafts" })).toBeVisible();
+  await expect(page.getByTestId("new-draft")).toHaveText("New draft");
+  await expect(page.getByTestId("view-queue")).toBeVisible();
 
   const older = new Date(Date.now() + 2 * 60 * 60 * 1000);
   const newer = new Date(Date.now() + 5 * 60 * 60 * 1000);

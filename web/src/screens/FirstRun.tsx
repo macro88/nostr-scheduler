@@ -3,21 +3,16 @@ import { Badge, Button, ConfirmSheet, Input, RadioGroup, Switch } from "@macro88
 import { api, type Profile } from "../api";
 import { containsPrivateKey } from "../../../src/domain/private-key.js";
 import { isNpub, shortNpub } from "../npub";
+import { holdProfileSavedToast } from "../tour";
 import { notifySuccess } from "../toasts";
 
 const secretWarning =
   "That's a private key (nsec). This app never needs it. Paste your npub, and keep your nsec in your signer.";
 
-const steps = [
-  { id: "identity", name: "Profile", title: "Your identity" },
-  { id: "signer", name: "Signer", title: "Signing method" },
-  { id: "local", name: "Local setup", title: "Local setup" },
-] as const;
-
 const signerOptions = [
-  { value: "nip07", label: "Browser extension", description: "NIP-07" },
-  { value: "nip46", label: "Remote signer (bunker)", description: "NIP-46" },
-  { value: "nip55", label: "Android app", description: "NIP-55" },
+  { value: "nip07", label: "Browser extension", description: "Signs in this browser." },
+  { value: "nip46", label: "Remote signer (bunker)", description: "Pair Amber after this profile is saved." },
+  { value: "nip55", label: "Android app", description: "Signs on an Android phone." },
 ] as const;
 
 type SignerKind = "" | (typeof signerOptions)[number]["value"];
@@ -35,8 +30,8 @@ function loopbackUrl(value: string): boolean {
 function signerStatus(kind: SignerKind): string {
   if (kind === "nip07") return "Not connected yet. It will be used later, on Sign.";
   if (kind === "nip46") return "Not paired. You can pair it after this profile is saved.";
-  if (kind === "nip55") return "Android app is for a phone. On this computer, choose a browser extension or a remote signer.";
-  return "No option is selected yet.";
+  if (kind === "nip55") return "It will be used on the phone, when you sign.";
+  return "";
 }
 
 export function FirstRun({
@@ -51,7 +46,7 @@ export function FirstRun({
   initialNpub?: string;
 }) {
   const seeded = profile?.npub ?? initialNpub ?? "";
-  const [step, setStep] = useState(0);
+  const [phase, setPhase] = useState<"welcome" | "identity" | "connect" | "setup">(profile ? "setup" : "welcome");
   const [label, setLabel] = useState(profile?.label ?? "");
   const [npub, setNpub] = useState(seeded);
   const [npubOpen, setNpubOpen] = useState(seeded === "");
@@ -74,18 +69,29 @@ export function FirstRun({
   const ticket = useRef(0);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const continueRef = useRef<HTMLButtonElement>(null);
-  const focusMode = useRef<"title" | "continue" | "name" | "npub" | "signer" | "form" | "stay">("title");
+  const startRef = useRef<HTMLButtonElement>(null);
+  const focusMode = useRef<"title" | "start" | "continue" | "name" | "npub" | "signer" | "form" | "stay">(profile ? "title" : "start");
+
+  useEffect(() => {
+    const header = document.querySelector("header");
+    if (!(header instanceof HTMLElement)) return;
+    header.inert = true;
+    return () => {
+      header.inert = false;
+    };
+  }, []);
 
   useEffect(() => {
     const mode = focusMode.current;
     focusMode.current = "stay";
-    if (mode === "continue") continueRef.current?.focus();
+    if (mode === "start") startRef.current?.focus();
+    else if (mode === "continue") continueRef.current?.focus();
     else if (mode === "name") document.getElementById("profile-name")?.focus();
     else if (mode === "npub") document.getElementById("profile-npub")?.focus();
     else if (mode === "signer") document.getElementById("signer-kind-option-0")?.focus();
     else if (mode === "form") document.getElementById("setup-error")?.focus();
     else if (mode === "title") titleRef.current?.focus();
-  }, [step, nameError, npubError, signerError, formError]);
+  }, [phase, nameError, npubError, signerError, formError]);
 
   useEffect(() => {
     const group = document.querySelector<HTMLElement>('[aria-labelledby="signer-kind-label"]');
@@ -97,7 +103,7 @@ export function FirstRun({
       group.removeAttribute("aria-invalid");
       group.removeAttribute("aria-describedby");
     }
-  }, [signerError, step]);
+  }, [signerError, phase]);
 
   function take(value: string, apply: (next: string) => void, field: string) {
     if (containsPrivateKey(value)) {
@@ -132,22 +138,6 @@ export function FirstRun({
     return true;
   }
 
-  function continueFrom(index: number) {
-    if (index === 0 && !validateIdentity()) return;
-    if (index === 1 && !kind) {
-      setSignerError("Choose a signing method.");
-      focusMode.current = "signer";
-      return;
-    }
-    setNameError("");
-    setNpubError("");
-    setSignerError("");
-    setFormError("");
-    setSecret("");
-    focusMode.current = "title";
-    setStep(index + 1);
-  }
-
   function back() {
     ticket.current += 1;
     setNameError("");
@@ -155,12 +145,17 @@ export function FirstRun({
     setSignerError("");
     setFormError("");
     setSecret("");
-    if (step === 0) {
-      onExit?.();
+    if (!profile && phase === "connect") {
+      focusMode.current = "title";
+      setPhase("identity");
       return;
     }
-    focusMode.current = "continue";
-    setStep(step - 1);
+    if (!profile) {
+      focusMode.current = "start";
+      setPhase("welcome");
+      return;
+    }
+    onExit?.();
   }
 
   async function probe(url: string) {
@@ -202,9 +197,14 @@ export function FirstRun({
   }
 
   async function saveProfile() {
-    if (saving.current || !kind) return;
-    if (!validateIdentity()) {
-      setStep(0);
+    if (saving.current) return;
+    const identityOk = validateIdentity();
+    if (!kind) {
+      setSignerError("Choose a signing method.");
+      if (identityOk) focusMode.current = "signer";
+    }
+    if (!identityOk || !kind) {
+      if (!identityOk && !profile) setPhase("identity");
       return;
     }
     saving.current = true;
@@ -226,17 +226,17 @@ export function FirstRun({
         body: JSON.stringify(body),
       });
       if (current !== ticket.current) return;
-      notifySuccess("Profile saved.");
+      if (!holdProfileSavedToast()) notifySuccess("Profile saved.");
       onSaved(saved.id);
     } catch (caught) {
       if (current !== ticket.current) return;
       const message = caught instanceof Error ? caught.message : "";
       if (message.includes("already has a profile")) {
-        setStep(0);
         setNpubOpen(true);
         setFormError("");
         setNpubError(message.replace(/^npub:\s*/, ""));
         focusMode.current = "npub";
+        if (!profile) setPhase("identity");
       } else {
         setFormError("The profile could not be saved. Try again.");
         focusMode.current = "form";
@@ -247,41 +247,147 @@ export function FirstRun({
     }
   }
 
-  const title = steps[step]?.title ?? "Your identity";
+  function begin() {
+    focusMode.current = "title";
+    setPhase("identity");
+  }
+
+  function continueIdentity() {
+    if (!validateIdentity()) return;
+    focusMode.current = "title";
+    setPhase("connect");
+  }
 
   return (
     <>
+      {profile ? null : (
+        <div className="onboard-stage" inert aria-hidden="true">
+          <header>
+            <div className="brand-row">
+              <span className="wordmark">Scheduler</span>
+              <span className="profile">
+                <span className="profile-avatar" data-letter="Y" />
+                <span className="profile-label">You</span>
+              </span>
+            </div>
+            <div className="section-nav">
+              <div className="nav-primary">
+                {["Compose", "Queue", "Sign"].map((name) => (
+                  <button key={name} type="button" aria-current={name === "Compose" ? "page" : undefined}>{name}</button>
+                ))}
+              </div>
+              <div className="nav-secondary">
+                {["Inbox", "Log", "Board", "Dashboard", "Outliers", "Research", "Performance", "Lookup", "Team"].map((name) => (
+                  <button key={name} type="button">{name}</button>
+                ))}
+              </div>
+            </div>
+          </header>
+          <div className="onboard-stage-main">
+            <div className="split">
+              <section className="write-pane">
+                <h1>Write a note</h1>
+                <div className="tabs">
+                  <span className="tab" aria-pressed="true">Note</span>
+                  <span className="tab">Thread</span>
+                  <span className="tab">Reply</span>
+                </div>
+                <div className="compose-stage">
+                  <div className="compose-fields">
+                    <div className="editor">Write a note</div>
+                    <p className="media-attach">Add image or video</p>
+                  </div>
+                </div>
+                <div className="composer-foot">
+                  <div className="composer-meta">
+                    <span className="meta-pair">
+                      <span className="meta-name">When</span>
+                      <span className="date-ctrl">Sun 13 Dec, 19:00</span>
+                      <span className="meta-name">Zone</span>
+                      <span className="schedule-zone">Local time</span>
+                    </span>
+                    <span className="meta-pair">
+                      <span className="meta-name">Count</span>
+                      <span className="char-count">0 / 280</span>
+                    </span>
+                  </div>
+                  <div className="composer-actions">
+                    <span className="onboard-stage-quiet">Save without scheduling</span>
+                    <span className="onboard-stage-primary">Sign &amp; schedule</span>
+                  </div>
+                </div>
+              </section>
+              <aside className="queue-pane">
+                <section className="drafts-pane">
+                  <div className="pane-head"><h2>Drafts</h2><span className="text-link">New note</span></div>
+                  <p>No saved drafts.</p>
+                </section>
+                <section>
+                  <div className="pane-head"><h2>Upcoming</h2><span className="text-link">View queue</span></div>
+                  <p>No notes in the queue.</p>
+                </section>
+              </aside>
+            </div>
+          </div>
+        </div>
+      )}
+      <div className="onboard-scrim" aria-hidden="true" />
+      <div className="onboard-card" role="dialog" aria-modal="true" aria-labelledby="section-title">
       <form
-        className="profile-setup"
+        className="profile-setup onboard"
         data-testid="profile-create"
         onSubmit={(event) => {
           event.preventDefault();
-          if (step < 2) continueFrom(step);
-          else void saveProfile();
+          if (phase === "welcome") {
+            begin();
+            return;
+          }
+          if (phase === "identity") {
+            continueIdentity();
+            return;
+          }
+          void saveProfile();
         }}
       >
-        <p className="page-kicker">Set up a profile</p>
+        {phase === "welcome" ? (
+          <div className="onboard-welcome">
+            <h1 id="section-title" className="onboard-brand" ref={titleRef} tabIndex={-1}>
+              Scheduler
+            </h1>
+            <p>Schedule notes you sign.</p>
+            <Button ref={startRef} type="submit" variant="primary" data-testid="setup-start">
+              Get started
+            </Button>
+          </div>
+        ) : (
+          <>
+        <div className="onboard-body">
+        {profile ? null : (
+          <div className="setup-progress" aria-hidden="true">
+            <span className="is-fill" />
+            <span className={phase === "connect" ? "is-fill" : "is-current"} />
+            <span className={phase === "connect" ? "is-current" : ""} />
+          </div>
+        )}
         <h1 id="section-title" ref={titleRef} tabIndex={-1}>
-          {title}
+          {phase === "connect" ? "How you'll sign" : "Your profile"}
         </h1>
-        <p className="setup-progress">
-          {steps.map((item, index) => (
-            <span key={item.id}>
-              {index > 0 ? <span aria-hidden="true"> · </span> : null}
-              <span aria-current={index === step ? "step" : undefined}>{item.name}</span>
-            </span>
-          ))}
-        </p>
-        {step === 0 ? (
-          <section aria-labelledby="section-title">
-            <p className="setup-lead">Use your existing Nostr identity. Your private key stays in your signer.</p>
-            <Input id="profile-name" label="Profile name" hint="Only you see this." value={label} error={secret === "label" ? secretWarning : nameError || undefined} onChange={(event) => take(event.target.value, setLabel, "label")} />
+        <section aria-labelledby="section-title">
+            <p className="setup-lead">
+              {phase === "connect"
+                ? "Choose a signer. The secret key stays there."
+                : phase === "identity"
+                  ? "A name and the public key people see."
+                  : "A name, your npub, and a signer. The secret key stays in your signer."}
+            </p>
+            {phase === "connect" ? null : (
+            <>
+            <Input id="profile-name" label="Profile name" value={label} error={secret === "label" ? secretWarning : nameError || undefined} onChange={(event) => take(event.target.value, setLabel, "label")} />
             {npubOpen ? (
               <Input
                 id="profile-npub"
                 className="mono"
                 label="Public identity (npub)"
-                hint="Paste an npub starting with npub1."
                 value={npub}
                 error={secret === "npub" ? secretWarning : npubError || undefined}
                 onChange={(event) =>
@@ -293,27 +399,28 @@ export function FirstRun({
               />
             ) : (
               <div className="npub-settled">
-                <p className="mono" data-testid="npub-settled">{shortNpub(npub)}</p>
-                <Button type="button" variant="ghost" onClick={() => void navigator.clipboard.writeText(npub)}>Copy</Button>
-                <Button type="button" variant="ghost" data-testid="change-npub" onClick={() => setNpubOpen(true)}>Change</Button>
+                <span className="npub-settled-label">Public identity</span>
+                <div className="npub-settled-line">
+                  <span className="mono" data-testid="npub-settled">{shortNpub(npub)}</span>
+                  <Button type="button" variant="ghost" onClick={() => void navigator.clipboard.writeText(npub)}>Copy</Button>
+                  <Button type="button" variant="ghost" data-testid="change-npub" onClick={() => setNpubOpen(true)}>Change</Button>
+                </div>
               </div>
             )}
-          </section>
-        ) : null}
-        {step === 1 ? (
-          <section aria-labelledby="section-title">
-            <p className="setup-lead">This chooses how notes will be signed. It does not connect a signer yet.</p>
-            <RadioGroup id="signer-kind" label="Signing method" name="signer-kind" options={signerOptions} value={kind} onValueChange={(value) => { setKind(value as SignerKind); setSignerError(""); }} />
+            </>
+            )}
+            {phase === "identity" ? null : (
+            <>
+            <div className="onboard-cards">
+              <RadioGroup id="signer-kind" label="Signing method" name="signer-kind" options={signerOptions} value={kind} onValueChange={(value) => { setKind(value as SignerKind); setSignerError(""); }} />
+            </div>
             {signerError ? <p id="signer-kind-error" className="error" role="alert">{signerError}</p> : null}
-            <p className="field-note" data-testid="signer-status" aria-live="polite">{signerStatus(kind)}</p>
-          </section>
-        ) : null}
-        {step === 2 ? (
-          <section aria-labelledby="section-title">
-            <p className="setup-lead">This stays on this device. It does not publish a public profile.</p>
-            <p>You'll write notes yourself. A note is scheduled only when you approve it.</p>
-            <p className="field-note">Writing rules for suggestions can be added later, if you use them. This setup does not copy an example brief or approve notes for you.</p>
-            <p>Public relays stay off unless you allow them.</p>
+            {kind ? <p className="field-note" data-testid="signer-status" aria-live="polite">{signerStatus(kind)}</p> : null}
+            </>
+            )}
+            {phase === "connect" ? <p>Relays can be set after save.</p> : null}
+            {profile ? <p>Public relays stay off unless you allow them.</p> : null}
+            {profile ? (
             <details className="relay-settings">
               <summary>Relay settings</summary>
               <h2>Relays</h2>
@@ -356,22 +463,24 @@ export function FirstRun({
                 <p className="field-note">Off keeps every note on relays you run.</p>
               </div>
             </details>
-          </section>
-        ) : null}
+            ) : null}
+        </section>
         {formError ? (
           <p id="setup-error" className="error" role="alert" tabIndex={-1}>{formError}</p>
         ) : null}
+        </div>
         <div className="profile-actions">
-          {step > 0 || onExit ? (
-            <Button type="button" variant="outline" data-testid="setup-back" onClick={back}>Back</Button>
-          ) : null}
-          {step < 2 ? (
+          <Button type="button" variant="outline" data-testid="setup-back" onClick={back}>Back</Button>
+          {phase === "identity" ? (
             <Button ref={continueRef} type="submit" variant="primary" data-testid="setup-continue">Continue</Button>
           ) : (
             <Button ref={continueRef} type="submit" variant="primary" data-testid="save-profile" disabled={pending}>Save profile</Button>
           )}
         </div>
+          </>
+        )}
       </form>
+      </div>
       <ConfirmSheet
         open={askPublic}
         onOpenChange={(open) => {

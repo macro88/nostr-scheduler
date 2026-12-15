@@ -112,12 +112,13 @@ test("shows the loaded profile, a timeframe, and the queue without signing", asy
   });
   try {
     await page.goto("http://127.0.0.1:4178/");
+    await goToSection(page, "dashboard");
     await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible();
     await expect(page.getByTestId("nav-dashboard")).toHaveAttribute("aria-current", "page");
     const primary = await page.locator(".nav-primary button").evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-testid")),
     );
-    expect(primary[0]).toBe("nav-dashboard");
+    expect(primary).toEqual(["nav-compose", "nav-calendar", "nav-sign"]);
     await page.evaluate(async () => {
       const opened = await fetch("/api/session");
       const body = (await opened.json()) as { token: string };

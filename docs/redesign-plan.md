@@ -1,0 +1,202 @@
+# Scheduler redesign plan
+
+**Goal:** Make nostr-scheduler something a sharp human would choose to use. Full redesign of UI and UX. Not a gauntlet geometry patch.
+
+**Done when (operator):** Fresh OrbStack at `http://127.0.0.1:4173`, you walk sign-in → profile → compose → schedule → attach → sign without swearing. Surfaces look modern. Errors are human. Nav is obvious. Sign with bunker works on HTTP local.
+
+**Not done when:** Box sizes match Typefully notes but the product still feels like 2002.
+
+**Source of pain:** `docs/gauntlet-typefully/FEEDBACK-PLAN.md` (items 1–12).
+
+**Harness for execution:** `/poteto-mode` + `modern-web-guidance` + repo `ui-taste`. Ban geometry-only critics. Human taste gate after every interaction PR.
+
+---
+
+## What changes
+
+A new product shell and core loop (write → when → sign), then reliability of attach and bunker signing, then calendar calm. Secondary nav destinations either get a real treatment later or stay out of the primary chrome until they earn a place.
+
+## PR landing order and dependencies
+
+```text
+trunk
+  │
+  ├─ R0  Design bakeoff (throwaway)     [independent, no merge to main product]
+  │
+  ├─ R1  Shell + IA                     [from trunk]  ← review-gated
+  │       │
+  │       ├─ R2  Compose craft          [after R1]    ← review-gated
+  │       │       │
+  │       │       ├─ R3  Schedule picker[after R2]    ← review-gated
+  │       │       └─ R4  Human errors   [after R2, parallel ok with R3]
+  │       │
+  │       └─ R5  Sign bunker truth      [after R1; prefers R2]  ← review-gated
+  │
+  └─ R6  Media attach surface           [after R2]    ← review-gated
+
+R7  Queue calm polish                   [after R1; prefers R2]  ← review-gated
+R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product call
+```
+
+**Independent from trunk:** R0 only.  
+**Review-gated before merge:** R1, R2, R3, R5, R6, R7, R8 (any PR that changes interaction).
+
+### Operator calls (no code settles these)
+
+1. **Board in redesign v1?** Recommendation: **cut or hide from primary nav** until Compose/Sign delight. Ship less, ship better.
+2. **Visual world?** Recommendation: keep Nostr brand tokens (`@macro88/theme-nostr`) but **new composition** (type scale, spacing, chrome, calendar). Full new brand world only if you want an Impeccable/world pass later.
+
+---
+
+## R0 — Design bakeoff (throwaway)
+
+- [x] Depends on: nothing
+- [x] Files: `docs/redesign-prototypes/index.html` (throwaway). **Do not** ship production CSS here.
+- [x] One change: three competing Compose shells + shared modern Schedule `<dialog>`. Served at `http://127.0.0.1:8765/`.
+- [x] Result you see: operator picked **A Write desk** (2026-12-15). Borrow B’s filled When chip + sticky action density in later Compose/Schedule PRs.
+- [x] Verification
+  - [x] Unit: n/a (throwaway)
+  - [x] Live: opened at 1280×800; screenshots A/B/C + Schedule dialog
+  - [x] Perf: n/a
+- **Why first:** Exhaust the Design Space before committing production chrome.
+- **Chosen:** **A Write desk**.
+---
+
+## R1 — Shell + information architecture
+
+- [x] Depends on: R0 direction chosen (A)
+- [x] Files (expected): `web/src/App.tsx`, `web/src/views.ts`, `web/src/screens/FirstRun.tsx`, `web/src/theme/layout.css`, e2e nav expectations
+- [x] One change: Always-visible primary nav (Compose / Queue / Sign as first-class). Kill Sections mega-popover as the primary pattern. Subtract low-value destinations from the default chrome (Dashboard soup, Research cluster) into a calm secondary or later. Prefill first-run npub from session (feedback item 2). Fix card overflow so focus rings and primary buttons are not clipped (items 1, 3).
+- [x] Result you see: Open app → know where you are. No hidden nav. Welcome/profile controls not clipped.
+- [x] Verification
+  - [x] Unit: existing first-run / nav tests still pass or updated to new IA
+  - [x] Live: empty data dir, demo sign-in, 1280×800. Pass if primary destinations are visible without opening Sections, and Get started / focused inputs show full rings
+  - [x] Perf: trunk baseline first paint Compose; fail if R1 regresses LCP-like “time to interactive compose” by >20% on same machine (measure with Performance.getMetrics or simple load timestamp)
+- Evidence, 2026-12-15, production build, empty data dir, demo key, 1280×800. Compose, Queue, and Sign are on screen. There is no Sections control. The profile field value equals the session npub. Get started and the npub field use a 2px outline and a 2px offset, with at least 2px of room inside each clipping ancestor. Signed-in reload until the compose editor is visible: median 84 ms over 3 alternating runs (range 66–87) against trunk median 77 ms (range 66–146). The gap sits inside the trunk spread. The hashed script was cached. Both servers returned 400 from `/api/nip46` and still showed the editor.
+- **Review-gated:** yes
+
+---
+
+## R2 — Compose craft (the product)
+
+- [ ] Depends on: R1
+- [ ] Files: `web/src/screens/Composer.tsx`, compose CSS, drafts/preview layout from piece 6 era
+- [ ] One change: Redesign Compose as the core loop. Note is primary. Drafts list and Mobile Preview coexist without crush. When control has unmistakable button affordance (item 6). No gauntlet “quiet chrome” that removes affordances.
+- [ ] Result you see: Writing feels like a modern scheduler, not a form dump.
+- [ ] Verification
+  - [ ] Unit: compose/tour e2e still green where still valid
+  - [ ] Live: Got it dismissed, type a note, open When (must look clickable), drafts select into editor, preview column present. Pass if operator would not call When “shit”
+  - [ ] Perf: typing 200 chars; fail if input latency feels blocked (subjective + optional long-task count >0 on each keystroke in CDP)
+- **Review-gated:** yes
+
+---
+
+## R3 — Schedule picker redesign
+
+- [ ] Depends on: R2
+- [ ] Files: schedule/when modal components + CSS
+- [ ] One change: Modern calendar and modal (item 7). Compact, calm, Typefully/Postiz-class. Fix struck-through zeros (font). Corner Close. No Day/Month/Year/Hour/Minute strip regression.
+- [ ] Result you see: Opening When feels contemporary.
+- [ ] Verification
+  - [ ] Unit: schedule parse helpers if any
+  - [ ] Live: open When → modal → pick day → Use this time → Close path without Sign & schedule. Pass if calendar does not read as default 2002 widget
+  - [ ] Perf: modal open <100ms from click to painted (CDP timestamp); fail if >250ms on laptop
+- **Review-gated:** yes
+
+---
+
+## R4 — Human errors
+
+- [ ] Depends on: R2 (can land parallel with R3)
+- [ ] Files: error/toast mapping, compose submit error UI, API error boundary presentation
+- [ ] One change: Map validation to one readable sentence. Never dump Zod JSON in the default view (item 8). Technical detail only behind an explicit, non-overlapping disclosure if needed for debug builds.
+- [ ] Result you see: Empty note → “Add some text before you schedule.” No JSON.
+- [ ] Verification
+  - [ ] Unit: error mapper tests
+  - [ ] Live: Sign & schedule with empty content; pass if only human copy shows and layout does not overlap
+  - [ ] Perf: n/a
+- **Review-gated:** yes (copy)
+
+---
+
+## R5 — Sign path truth (bunker on HTTP)
+
+- [ ] Depends on: R1; should follow R2 so Sign sits in the new shell
+- [ ] Files: Sign screen, bunker pairing state, disablement logic
+- [ ] One change: Honest pairing state. **Sign with bunker** usable on local HTTP OrbStack when a bunker is the path. Remove contradictory “paired” vs “Not paired”. Browser-extension HTTPS warning only when that path is chosen (item 11).
+- [ ] Result you see: Waiting note can be signed via bunker locally without a disabled ghost button.
+- [ ] Verification
+  - [ ] Unit: signer state machine / disablement predicates
+  - [ ] Live: profile with bunker/remote signer intent; open Sign with one waiting item; pass if bunker action is enabled when paired, and disabled only with a clear next step when not
+  - [ ] Perf: n/a
+- **Review-gated:** yes
+
+---
+
+## R6 — Media attach surface + upload
+
+- [ ] Depends on: R2
+- [ ] Files: media attach UI in Composer, upload API client messaging
+- [ ] One change: Opaque popover/panel for Add image or video (item 4). Errors readable above chrome (item 5). Upload either works in demo/local config or fails with a clear “not configured” message—not a buried red smear.
+- [ ] Result you see: Attach UI looks intentional. Failures are readable.
+- [ ] Verification
+  - [ ] Unit: upload error mapping
+  - [ ] Live: open attach; attempt upload; pass if no footer text shows through and any error is fully readable
+  - [ ] Perf: n/a
+- **Review-gated:** yes
+
+---
+
+## R7 — Queue / plan calm
+
+- [ ] Depends on: R1; prefers R2
+- [ ] Files: Queue screen + plan CSS
+- [ ] One change: Keep open-day calm (dashed slots, no hour lattice status soup). Align chrome with new shell so Queue does not feel like a different app.
+- [ ] Result you see: Queue matches Compose craft level.
+- [ ] Verification
+  - [ ] Unit: queue fixtures if any
+  - [ ] Live: open Queue empty; pass if only calm empty slots + drafts rail, no Publish-due/relay soup on the board
+  - [ ] Perf: n/a
+- **Review-gated:** yes
+
+---
+
+## R8 — Board decision
+
+- [ ] Depends on: R1
+- [ ] Files: Board screen or nav removal
+- [ ] One change: **Either** real kanban (drag, affordances, item 10) **or** remove/hide from primary nav. No static fake board.
+- [ ] Result you see: Board is honest—great or gone.
+- [ ] Verification
+  - [ ] Unit: board interaction tests if kept
+  - [ ] Live: if kept, drag card Rough→Writing→Ready; if removed, Board absent from primary nav
+  - [ ] Perf: n/a
+- **Review-gated:** yes  
+- **Blocked on operator call:** keep vs cut
+
+---
+
+## Principles that shaped this plan
+
+| Principle | Choice it changed |
+| --- | --- |
+| Experience First | Prioritize Compose / When / Sign / errors over polishing Research/Board soup; ship less better. |
+| Redesign from First Principles | New shell as if delight was day-one; do not bolt rings onto gauntlet chrome. |
+| Exhaust the Design Space | R0 bakeoff before production CSS. |
+| Subtract Before You Add | Cut Sections mega-menu and recommend cutting Board from v1 nav. |
+| Sequence verifiable units | One PR = one change + live proof; interaction PRs review-gated. |
+
+---
+
+## Unproven until execution
+
+- Which bakeoff variant you pick (R0).
+- Whether Board ships (R8).
+- Whether bunker pairing bugs are state UI only or deeper NIP-46 session bugs (R5 will prove).
+- Upload: config vs code defect (R6 will prove).
+
+## Execution start
+
+Explicit operator go required. Suggested first command after go:
+
+`/poteto-mode execute docs/redesign-plan.md starting at R0. Stop for my pick after the bakeoff.`

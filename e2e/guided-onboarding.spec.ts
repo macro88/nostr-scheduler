@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
+import { goToSection } from "./nav.ts";
 import { createMockSigner } from "../src/mock-signer/index.ts";
 
 const dataDir = "e2e/run";
@@ -112,8 +113,9 @@ test("a new profile schedules and saves a manual note without a criteria file", 
   });
   await page.goto("/");
   await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Your identity" })).toBeFocused();
-  await expect(page.locator("[aria-current='step']")).toHaveText("Profile");
+  await expect(page.getByTestId("setup-start")).toBeFocused();
+  await page.getByTestId("setup-start").click();
+  await expect(page.getByRole("heading", { name: "Your profile" })).toBeFocused();
   await expect(page.getByLabel("Criteria file")).toHaveCount(0);
   await page.getByTestId("setup-continue").click();
   const name = page.getByLabel("Profile name");
@@ -137,21 +139,21 @@ test("a new profile schedules and saves a manual note without a criteria file", 
   await page.getByLabel("Public identity (npub)").fill(signer.npub);
   await expect(page.getByTestId("npub-settled")).toBeVisible();
   await page.getByTestId("setup-continue").click();
-  await expect(page.getByRole("heading", { name: "Signing method" })).toBeFocused();
   await page.getByTestId("setup-back").click();
+  await page.getByTestId("setup-back").click();
+  await expect(page.getByTestId("setup-start")).toBeFocused();
+  await page.getByTestId("setup-start").click();
   await expect(page.getByLabel("Profile name")).toHaveValue("Desk");
-  await expect(page.getByTestId("setup-continue")).toBeFocused();
+  await expect(page.getByTestId("npub-settled")).toBeVisible();
   await page.getByTestId("setup-continue").click();
-  await page.getByTestId("setup-continue").click();
+  await page.getByTestId("save-profile").click();
   const signerGroup = page.getByRole("radiogroup", { name: "Signing method" });
   await expect(signerGroup).toHaveAttribute("aria-invalid", "true");
   await expect(signerGroup).toHaveAttribute("aria-describedby", "signer-kind-error");
   await expect(page.locator("#signer-kind-error")).toHaveText("Choose a signing method.");
   await page.getByRole("radio", { name: "Browser extension" }).click();
   await expect(page.getByTestId("signer-status")).toHaveText("Not connected yet. It will be used later, on Sign.");
-  await page.getByTestId("setup-continue").click();
-  await expect(page.getByRole("heading", { name: "Local setup" })).toBeFocused();
-  await expect(page.getByText("Public relays stay off unless you allow them.")).toBeVisible();
+  await expect(page.getByText("Relays can be set after save.")).toBeVisible();
   await page.getByTestId("save-profile").click();
   await expect(page.getByText("Profile saved.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Write a note" })).toBeFocused();
@@ -183,9 +185,9 @@ test("a new profile schedules and saves a manual note without a criteria file", 
     await expect(page.locator("[data-testid='status-approved']:visible")).toHaveText("Awaiting signature");
     await page.reload();
     await expect(page.getByTestId("profile")).toHaveText("Desk");
-    await page.getByTestId("nav-compose").click();
+    await goToSection(page, "compose");
     await expect(page.getByTestId("note-text")).toHaveValue("");
-    await page.getByTestId("nav-sign").click();
+    await goToSection(page, "sign");
     await expect(page.getByTestId("http-signer-note")).toContainText("only runs on HTTPS");
     await expect(page.getByTestId("sign").getByText(content)).toBeVisible();
     await page.getByTestId("sign-browser").click();
@@ -222,7 +224,7 @@ test("an invalid test profile is repaired without scheduling or rewriting policy
     ].join("\n"),
   );
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await expect(page.getByTestId("repair-note")).toBeVisible();
   await expect(page.getByTestId("save-draft")).toBeDisabled();
   await expect(page.getByTestId("save-draft")).toHaveAttribute("aria-disabled", "true");
@@ -243,10 +245,8 @@ test("an invalid test profile is repaired without scheduling or rewriting policy
   await expect(page.getByTestId("status-approved")).toHaveCount(0);
   expect(await listItems(page, "test")).toEqual([]);
   await page.getByTestId("repair-profile").click();
-  await expect(page.getByRole("heading", { name: "Your identity" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Your profile" })).toBeVisible();
   await expect(page.getByLabel("Profile name")).toHaveValue("Test");
-  await page.getByTestId("setup-continue").click();
-  await page.getByTestId("setup-continue").click();
   await page.getByTestId("save-profile").click();
   await expect(page.getByTestId("note-text")).toBeFocused();
   await expect(page.getByTestId("note-text")).toHaveValue(sentence);
@@ -288,6 +288,7 @@ for (const [theme, width] of frames) {
     await expect(page.getByLabel("Criteria file")).toHaveCount(0);
     await expect(page.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
     await grab(page, `identity-${theme}-${width}`, { editor: "", queue: "none", approved: 0 });
+    await page.getByTestId("setup-start").click();
     await page.getByTestId("setup-continue").click();
     const name = page.getByLabel("Profile name");
     await expect(name).toHaveAttribute("aria-invalid", "true");
@@ -310,10 +311,10 @@ for (const [theme, width] of frames) {
       error: "Paste an npub starting with npub1.",
     });
     await missingNpub.fill(signer.npub);
-    await page.getByTestId("setup-continue").click();
-    await expect(page.getByTestId("signer-status")).toHaveText("No option is selected yet.");
+    await expect(page.getByTestId("signer-status")).toHaveCount(0);
     await grab(page, `signer-${theme}-${width}`, { connected: false });
     await page.getByTestId("setup-continue").click();
+    await page.getByTestId("save-profile").click();
     const signerGroup = page.getByRole("radiogroup", { name: "Signing method" });
     await expect(signerGroup).toHaveAttribute("aria-invalid", "true");
     await expect(signerGroup).toHaveAttribute("aria-describedby", "signer-kind-error");
@@ -324,8 +325,7 @@ for (const [theme, width] of frames) {
       error: "Choose a signing method.",
     });
     await page.getByRole("radio", { name: "Browser extension" }).click();
-    await page.getByTestId("setup-continue").click();
-    await expect(page.getByText("Public relays stay off unless you allow them.")).toBeVisible();
+    await expect(page.getByText("Relays can be set after save.")).toBeVisible();
     await grab(page, `local-${theme}-${width}`, { criteriaField: 0 });
     await page.route("**/api/profiles", async (route) => {
       if (route.request().method() === "POST") {
@@ -336,7 +336,7 @@ for (const [theme, width] of frames) {
     });
     await page.getByTestId("save-profile").click();
     await expect(page.locator("#setup-error")).toHaveText("The profile could not be saved. Try again.");
-    await expect(page.getByRole("heading", { name: "Local setup" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "How you'll sign" })).toBeVisible();
     await expect(page.locator("#profile-name-error")).toHaveCount(0);
     await grab(page, `save-failure-${theme}-${width}`, {
       alert: "The profile could not be saved. Try again.",
@@ -345,16 +345,17 @@ for (const [theme, width] of frames) {
     await page.unroute("**/api/profiles");
     await page.getByTestId("setup-back").click();
     await page.getByTestId("setup-back").click();
+    await page.getByTestId("setup-start").click();
     await expect(page.getByLabel("Profile name")).toHaveValue("Desk");
     await expect(page.getByTestId("npub-settled")).toBeVisible();
-    await page.getByTestId("setup-continue").click();
     await page.getByTestId("setup-continue").click();
     await page.getByTestId("save-profile").click();
     await expect(page.getByTestId("profile")).toHaveText("Desk");
     await expect(page.getByTestId("note-text")).toHaveValue("");
-    await expect(page.getByRole("complementary", { name: "Upcoming" }).getByText("No notes in the queue.")).toBeVisible();
+    await expect(page.getByRole("complementary", { name: "Drafts" })).toBeVisible();
+    await expect(page.getByTestId("drafts-empty")).toHaveText("No saved drafts.");
     await expect(page.getByTestId("status-approved")).toHaveCount(0);
-    await grab(page, `compose-empty-${theme}-${width}`, { editor: "", approved: 0, week: "No notes in the queue." });
+    await grab(page, `compose-empty-${theme}-${width}`, { editor: "", approved: 0, week: "No saved drafts." });
     const content = `Fresh ${theme} ${width} ${Date.now()}`;
     await page.getByTestId("note-text").fill(content);
     await page.getByTestId("save-draft").click();
@@ -362,8 +363,10 @@ for (const [theme, width] of frames) {
     const rows = (await listItems(page, "desk")).filter((item) => item.preview === content);
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ status: "approved", origin: "manual" });
-    await expect(page.locator("[data-testid='status-approved']:visible")).toHaveCount(1);
+    await expect(page.getByTestId("draft-row")).toHaveCount(0);
     await expect(page.getByTestId("note-text")).toHaveValue("");
+    await page.getByTestId("view-queue").click();
+    await expect(page.getByText(content)).toBeVisible();
     await grab(page, `fresh-scheduled-${theme}-${width}`, { preview: content, status: "approved", count: 1 });
   });
 
@@ -395,7 +398,7 @@ for (const [theme, width] of frames) {
     await frame(page, theme, width);
     await page.goto("/");
     await assertTheme(page, theme);
-    await page.getByTestId("nav-compose").click();
+    await goToSection(page, "compose");
     const sentence = `Keep this sentence ${theme} ${width} ${Date.now()}`;
     await page.getByTestId("note-text").fill(sentence);
     const when = await page.getByTestId("schedule").innerText();
@@ -406,8 +409,6 @@ for (const [theme, width] of frames) {
     expect(await listItems(page, "test")).toEqual([]);
     await grab(page, `repair-boundary-${theme}-${width}`, { editor: sentence, when, approved: 0, items: 0 });
     await page.getByTestId("repair-profile").click();
-    await page.getByTestId("setup-continue").click();
-    await page.getByTestId("setup-continue").click();
     await page.getByTestId("save-profile").click();
     await expect(page.getByTestId("note-text")).toHaveValue(sentence);
     await expect(page.getByTestId("schedule")).toHaveText(when);
@@ -459,13 +460,11 @@ test("a duplicate identity is described on the npub field", async ({ page }) => 
   ].join("\n");
   writeFileSync(`${dataDir}/profiles.yaml`, before);
   await page.goto("/");
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await page.getByTestId("repair-profile").click();
   await expect(page.getByLabel("Profile name")).toHaveValue("Copy");
   await page.getByTestId("change-npub").click();
   await page.getByLabel("Public identity (npub)").fill(kept.npub);
-  await page.getByTestId("setup-continue").click();
-  await page.getByTestId("setup-continue").click();
   await page.getByTestId("save-profile").click();
   const field = page.getByLabel("Public identity (npub)");
   await expect(field).toHaveAttribute("aria-invalid", "true");

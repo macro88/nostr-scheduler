@@ -33,7 +33,10 @@ function px(value: string) {
 
 test("the writing well, type, footer, and section rules match the approved rhythm", async ({ page }) => {
   openData(createMockSigner({ NOSTR_SCHEDULER_MODE: "test" }));
-  await page.addInitScript(() => localStorage.setItem("nostr-scheduler-theme", "light"));
+  await page.addInitScript(() => {
+    localStorage.setItem("nostr-scheduler-theme", "light");
+    localStorage.setItem("nostr-scheduler.tour.v1", JSON.stringify({ status: "done" }));
+  });
   await compose(page, 1280, 800);
   await page.getByTestId("note-text").fill("Rhythm check note");
   const desktop = await page.evaluate(() => {
@@ -44,7 +47,7 @@ test("the writing well, type, footer, and section rules match the approved rhyth
     const tab = document.querySelector(".tab");
     const date = document.querySelector("[data-testid='schedule']");
     const heading = document.querySelector(".write-pane h1");
-    const upcoming = document.querySelector(".queue-pane h2");
+    const upcoming = document.querySelector(".compose-drafts h2") ?? document.querySelector(".queue-pane h2");
     const excerpt = document.querySelector("[data-testid='compose-preview'] .note-preview-body") ?? document.querySelector(".queue-pane .q-preview");
     const current = document.querySelector("nav [aria-current='page']");
     const write = document.querySelector(".write-pane");
@@ -84,13 +87,13 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   });
   expect(desktop).not.toBeNull();
   expect(desktop?.editor.w).toBe(720);
-  expect(desktop?.editor.h).toBe(320);
+  expect(desktop?.editor.h ?? 0).toBeGreaterThan(320);
   expect(px(desktop?.editor.pad ?? "0")).toBe(18);
   expect(desktop?.editor.radius).toBe("10px");
   expect(desktop?.editor.size).toBe("22px");
   expect(desktop?.editor.family).toContain("Atkinson Hyperlegible");
-  expect(desktop?.heading).toEqual({ size: "26px", weight: "700" });
-  expect(desktop?.upcoming).toEqual({ size: "18px", weight: "700" });
+  expect(desktop?.heading).toEqual({ size: "13px", weight: "600" });
+  expect(desktop?.upcoming).toEqual({ size: "13px", weight: "600" });
   expect(desktop?.excerpt.size).toBe("16px");
   expect(desktop?.excerpt.family).toContain("Atkinson Hyperlegible");
   expect(desktop?.excerpt.family).not.toMatch(/mono|Plex/i);
@@ -106,8 +109,9 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(Math.abs((desktop?.footW ?? 0) - (desktop?.editor.w ?? 0))).toBeLessThanOrEqual(1);
   expect(Math.abs((desktop?.schedule.right ?? 0) - (desktop?.editorRight ?? 0))).toBeLessThanOrEqual(2);
   expect(px(desktop?.railBorder ?? "1")).toBe(0);
-  expect(px(desktop?.railPad ?? "1")).toBe(20);
-  expect(desktop?.railW).toBe(280);
+  expect(px(desktop?.railPad ?? "1")).toBe(16);
+  expect(desktop?.railW ?? 0).toBeGreaterThanOrEqual(320);
+  expect(desktop?.railW ?? 0).toBeLessThanOrEqual(360);
   expect(px(desktop?.navRule ?? "1")).toBe(0);
   expect(px(desktop?.navRadius ?? "0")).toBeGreaterThan(0);
   expect(px(desktop?.writeRule ?? "1")).toBe(0);
@@ -138,7 +142,7 @@ test("the writing well, type, footer, and section rules match the approved rhyth
       scheduleH: Math.round(schedule.getBoundingClientRect().height),
     };
   });
-  expect(phone?.h).toBe(148);
+  expect(phone?.h).toBe(320);
   expect(px(phone?.pad ?? "0")).toBe(18);
   expect(phone?.size).toBe("20px");
   expect(phone?.excerpt).toBe("16px");
@@ -183,7 +187,7 @@ test("the writing well, type, footer, and section rules match the approved rhyth
     };
   });
   const narrow = await upcomingBounds();
-  expect(narrow?.h).toBe(148);
+  expect(narrow?.h).toBe(320);
   expect(narrow?.tab).toBeGreaterThanOrEqual(44);
   expect(narrow?.date).toBeGreaterThanOrEqual(44);
   expect(narrow?.horizontal).toBe(0);

@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import { Button, ConfirmSheet, EmptyState } from "@macro88/ui";
+import { Button, ConfirmSheet } from "@macro88/ui";
 import { api, type Item } from "../api";
+import { draftsOf } from "../drafts";
 import { plainError } from "../errors";
 import { weekExcerpt } from "../excerpt";
-import { formatClock, formatQueueWhen, formatWhen, sameLocalDay, startOfWeek } from "../format";
+import { formatClock, formatQueueWhen, formatWhen, localZoneLabel, sameLocalDay, startOfWeek } from "../format";
 import { usePendingSurface } from "../pending";
 import { StatusMark } from "../status";
 import { InlineError, LoadingBlock } from "../states";
@@ -17,6 +18,8 @@ const weekClose = 23;
 const dayOpen = 8;
 const dayClose = 21;
 const clusterGapSeconds = 75 * 60;
+/** Typefully-style posting slots shown as calm empty markers. */
+const postingSlots = [12, 17] as const;
 
 function clustersOf(items: Item[]): Item[][] {
   const sorted = [...items].sort((left, right) => (left.fireAt[0] ?? 0) - (right.fireAt[0] ?? 0));
@@ -31,7 +34,7 @@ function clustersOf(items: Item[]): Item[][] {
   return groups;
 }
 
-export function Calendar({ profileId, canSend = true }: { profileId: string; canSend?: boolean }) {
+export function Calendar({ profileId }: { profileId: string; canSend?: boolean }) {
   const queryClient = useQueryClient();
   const items = useQuery({
     queryKey: ["items", profileId],
@@ -115,10 +118,6 @@ export function Calendar({ profileId, canSend = true }: { profileId: string; can
       },
     );
   };
-  const publish = useMutation({
-    mutationFn: () => api("/api/publish", { method: "POST", body: "{}" }),
-    onSuccess: () => void queryClient.invalidateQueries(),
-  });
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -139,10 +138,9 @@ export function Calendar({ profileId, canSend = true }: { profileId: string; can
         today.scrollIntoView({ inline: "center", block: "nearest" });
         return;
       }
-      const gutter = board.querySelector(".hour-gutter");
       const lane = board.querySelector(".lane.today");
-      if (!gutter || !lane) return;
-      const delta = lane.getBoundingClientRect().left - gutter.getBoundingClientRect().right;
+      if (!lane) return;
+      const delta = lane.getBoundingClientRect().left - board.getBoundingClientRect().left;
       board.scrollLeft += delta;
     };
     align();
@@ -150,35 +148,42 @@ export function Calendar({ profileId, canSend = true }: { profileId: string; can
     return () => window.removeEventListener("resize", align);
   }, [mode, cursor]);
 
-  const range = `${days[0]?.toLocaleDateString("en-GB", { day: "numeric" })}–${days.at(-1)?.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+  const weekLabel = days[0]
+    ? `Week of ${days[0].toLocaleDateString("en-GB", { month: "long", day: "numeric" })}`
+    : "Week";
+  const dayLabel = cursor.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
   const inView = visible.filter((item) => {
     const at = item.fireAt[0];
     return at !== undefined && days.some((day) => sameLocalDay(new Date(at * 1000), day));
   });
   const upcoming = [...inView].sort((left, right) => (left.fireAt[0] ?? 0) - (right.fireAt[0] ?? 0));
   const nowUnix = Math.floor(now.getTime() / 1000);
-  const currentItem = [...upcoming].reverse().find((item) => {
-    const at = item.fireAt[0];
-    return at !== undefined && at <= nowUnix && sameLocalDay(new Date(at * 1000), now);
-  });
-  const nextItem = currentItem ?? upcoming.find((item) => (item.fireAt[0] ?? 0) >= nowUnix) ?? upcoming[0];
-  const todayCount = inView.filter((item) => {
-    const at = item.fireAt[0];
-    return at !== undefined && sameLocalDay(new Date(at * 1000), now);
-  }).length;
-  const toSign = (items.data ?? []).filter((item) => item.status === "approved").length;
+  const railUpcoming = upcoming.filter((item) => (item.fireAt[0] ?? 0) >= nowUnix).slice(0, 8);
+  const drafts = draftsOf(items.data ?? [], profileId);
+  const zone = localZoneLabel(now);
   const showNow = nowFraction > 0 && nowFraction < 1 && days.some((day) => sameLocalDay(day, now));
+  const goToday = () => {
+    const today = new Date();
+    setCursor(mode === "week" ? startOfWeek(today) : today);
+  };
+  const slotOpen = (dayItems: Item[], hour: number) =>
+    !dayItems.some((item) => {
+      const at = item.fireAt[0];
+      if (at === undefined) return false;
+      const date = new Date(at * 1000);
+      return Math.abs(date.getHours() * 60 + date.getMinutes() - hour * 60) < 45;
+    });
 
   return (
     <section data-testid="calendar" aria-label="Queue">
-      <div className="page-head compact">
+      <div className="page-head compact queue-plan-head">
         <div className="title-row">
           <h1 id="section-title" tabIndex={-1}>
             Queue
           </h1>
-          <p className="page-kicker">{mode === "week" ? range : cursor.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" })}</p>
+          <p className="page-kicker">{mode === "week" ? weekLabel : dayLabel}</p>
         </div>
-        <div className="toolbar">
+        <div className="toolbar queue-plan-toolbar">
           <Button type="button" variant="outline" size="sm" data-testid="prev" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - (mode === "week" ? 7 : 1)))}>
             Previous
           </Button>
@@ -193,245 +198,264 @@ export function Calendar({ profileId, canSend = true }: { profileId: string; can
           <Button type="button" variant="outline" size="sm" data-testid="next" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + (mode === "week" ? 7 : 1)))}>
             Next
           </Button>
-          <span className="spacer" />
-          <Button type="button" variant="primary" data-testid="publish-due" onClick={() => publish.mutate()} disabled={publish.isPending}>
-            Publish due
+          <Button type="button" variant="outline" size="sm" data-testid="queue-today" onClick={goToday}>
+            Today
           </Button>
+          <span className="queue-zone" data-testid="queue-zone">
+            {zone}
+          </span>
         </div>
       </div>
-      {canSend ? null : (
-        <p data-testid="no-relay">Nothing can be sent until this profile has a relay.</p>
-      )}
-      {mode === "week" && nextItem?.fireAt[0] ? (
-        <div className="next-up">
-          <div className="next-up-copy">
-            <time>{formatQueueWhen(nextItem.fireAt[0], now)}</time>
-            <p>{nextItem.preview}</p>
-            <StatusMark status={nextItem.status} />
-          </div>
-          <div className="counts" aria-label="This week">
-            <div>
-              <strong>{inView.length}</strong> this week
-            </div>
-            <div>
-              <strong>{todayCount}</strong> today
-            </div>
-            <div>
-              <strong>{toSign}</strong> to sign
-            </div>
-          </div>
-        </div>
-      ) : null}
-      {publish.error ? <InlineError error={publish.error} /> : null}
       {items.isPending && !items.data && !surface.loading ? <p className="sr">Loading the queue</p> : null}
       <LoadingBlock pending={surface.loading} label="Loading queue…" />
       {items.isError ? <InlineError error={items.error} fallback="The queue could not be loaded. Try again." /> : null}
       {surface.ready && !items.isError && visible.length === 0 ? (
-        <div data-testid="empty">
-          <EmptyState title="No notes in the queue." />
-        </div>
+        <p className="sr" data-testid="empty">
+          No notes in the queue.
+        </p>
       ) : null}
-      {surface.ready && mode === "week" ? (
-        <>
-        <div
-          className="week-scroll"
-          ref={boardRef}
-          data-testid="week-grid"
-          tabIndex={0}
-          aria-label="Week"
-          onKeyDown={(event) => {
-            if (event.target !== event.currentTarget) return;
-            if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-            const day = boardRef.current?.querySelector<HTMLElement>(".day-head");
-            if (!boardRef.current || !day) return;
-            event.preventDefault();
-            const step = day.getBoundingClientRect().width;
-            boardRef.current.scrollBy({ left: event.key === "ArrowRight" ? step : -step });
-          }}
-        >
-          <div className="week-board" style={{ "--hours": String(span) } as CSSProperties}>
-            <div className="gutter-head" />
-            <div className="day-heads">
-              {days.map((day) => (
-                <div key={day.toISOString()} className={`day-head${sameLocalDay(day, now) ? " today" : ""}`} data-today={sameLocalDay(day, now) ? "true" : undefined}>
-                  <p className="day-name">
-                    {sameLocalDay(day, now) ? `${day.toLocaleDateString("en-GB", { weekday: "short" })}, today` : day.toLocaleDateString("en-GB", { weekday: "short" })}
-                  </p>
-                  <p className="day-num">{day.getDate()}</p>
+      {surface.ready ? (
+        <div className="queue-plan">
+          <div className="queue-plan-main">
+            {mode === "week" ? (
+              <>
+                <div
+                  className="week-scroll"
+                  ref={boardRef}
+                  data-testid="week-grid"
+                  tabIndex={0}
+                  aria-label="Week"
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+                    const day = boardRef.current?.querySelector<HTMLElement>(".day-head");
+                    if (!boardRef.current || !day) return;
+                    event.preventDefault();
+                    const step = day.getBoundingClientRect().width;
+                    boardRef.current.scrollBy({ left: event.key === "ArrowRight" ? step : -step });
+                  }}
+                >
+                  <div className="week-board" style={{ "--hours": String(span) } as CSSProperties}>
+                    <div className="day-heads">
+                      {days.map((day) => (
+                        <div key={day.toISOString()} className={`day-head${sameLocalDay(day, now) ? " today" : ""}`} data-today={sameLocalDay(day, now) ? "true" : undefined}>
+                          <p className="day-name">
+                            {day.toLocaleDateString("en-GB", { weekday: "short" })}
+                          </p>
+                          <p className={`day-num${sameLocalDay(day, now) ? " is-today" : ""}`}>{day.getDate()}</p>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="week-lanes">
+                      {showNow ? (
+                        <div className="week-now" style={{ top: `${nowFraction * 100}%` }} aria-label={`Now, ${formatWhen(now)}`}>
+                          <span className="sr">Now, {formatWhen(now)}</span>
+                        </div>
+                      ) : null}
+                      {days.map((day) => {
+                        const dayItems = visible.filter((item) => item.fireAt[0] && sameLocalDay(new Date(item.fireAt[0] * 1000), day));
+                        return (
+                          <div key={day.toISOString()} className={`lane${sameLocalDay(day, now) ? " today" : ""}`}>
+                            {postingSlots.map((hour) => {
+                              if (hour < openHour || hour > closeHour || !slotOpen(dayItems, hour)) return null;
+                              const top = `${((hour - openHour) / span) * 100}%`;
+                              return (
+                                <div
+                                  key={`${day.toISOString()}-${hour}`}
+                                  className="empty-slot"
+                                  data-testid="empty-slot"
+                                  style={{ top }}
+                                  aria-hidden="true"
+                                >
+                                  <span>{String(hour).padStart(2, "0")}:00</span>
+                                </div>
+                              );
+                            })}
+                            {clustersOf(dayItems).map((group) => {
+                              const first = group[0];
+                              if (!first?.fireAt[0]) return null;
+                              const date = new Date(first.fireAt[0] * 1000);
+                              const fraction = (date.getHours() + date.getMinutes() / 60 - openHour) / span;
+                              const top = `${Math.min(Math.max(fraction, 0), 0.92) * 100}%`;
+                              if (group.length === 1) {
+                                return <WeekCard key={first.id} item={first} top={top} onSelect={() => pickItem(first)} />;
+                              }
+                              return (
+                                <div key={first.id} className="wevt-stack" style={{ top }} data-testid="week-stack">
+                                  <p>{group.length} notes</p>
+                                  <time dateTime={new Date(first.fireAt[0] * 1000).toISOString()}>{formatClock(first.fireAt[0])}</time>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
                 </div>
-              ))}
-            </div>
-            <div className="hour-gutter" aria-hidden="true">
-              {Array.from({ length: span + 1 }, (_, index) => {
-                const hour = openHour + index;
-                const atEnd = index === span;
-                const collide = !atEnd && showNow && Math.abs(hour * 60 - (now.getHours() * 60 + now.getMinutes())) <= 20;
-                if (collide) return null;
-                return (
-                  <span key={hour} className={atEnd ? "is-end" : undefined} style={{ top: `${(index / span) * 100}%` }}>
-                    {String(hour).padStart(2, "0")}:00
-                  </span>
-                );
-              })}
-              {showNow ? (
-                <span className="gutter-now" style={{ top: `${nowFraction * 100}%` }}>
-                  {formatClock(now)}
-                </span>
-              ) : null}
-            </div>
-            <div className="week-lanes">
-              {nowFraction > 0 && nowFraction < 1 ? (
-                <div className="week-now" style={{ top: `${nowFraction * 100}%` }} aria-label={`Now, ${formatWhen(now)}`}>
-                  <span className="sr">Now, {formatWhen(now)}</span>
-                </div>
-              ) : null}
-              {days.map((day) => {
-                const dayItems = visible.filter((item) => item.fireAt[0] && sameLocalDay(new Date(item.fireAt[0] * 1000), day));
-                return (
-                <div key={day.toISOString()} className={`lane${sameLocalDay(day, now) ? " today" : ""}`}>
-                  {clustersOf(dayItems).map((group) => {
-                    const first = group[0];
-                    if (!first?.fireAt[0]) return null;
-                    const date = new Date(first.fireAt[0] * 1000);
-                    const fraction = (date.getHours() + date.getMinutes() / 60 - openHour) / span;
-                    const top = `${Math.min(Math.max(fraction, 0), 0.92) * 100}%`;
-                    if (group.length === 1) {
-                      return <WeekCard key={first.id} item={first} top={top} onSelect={() => pickItem(first)} />;
-                    }
+                <div className="week-overflow">
+                  {days.map((day) => {
+                    const dayItems = visible.filter((item) => item.fireAt[0] && sameLocalDay(new Date(item.fireAt[0] * 1000), day));
+                    const crowded = clustersOf(dayItems).filter((group) => group.length > 1).flat();
+                    if (crowded.length === 0) return null;
+                    const label = day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
                     return (
-                      <div key={first.id} className="wevt-stack" style={{ top }} data-testid="week-stack">
-                        <p>{group.length} notes</p>
-                        <time dateTime={new Date(first.fireAt[0] * 1000).toISOString()}>{formatClock(first.fireAt[0])}</time>
+                      <section key={day.toISOString()} aria-label={`${crowded.length} notes on ${label}`}>
+                        <h2>
+                          {crowded.length} notes, {label}
+                        </h2>
+                        {crowded.map((item) => (
+                          <button key={item.id} type="button" className="overflow-row" data-testid="calendar-item" onClick={() => pickItem(item)}>
+                            <time dateTime={new Date((item.fireAt[0] ?? 0) * 1000).toISOString()}>{formatClock(item.fireAt[0] ?? 0)}</time>
+                            <p>{item.preview}</p>
+                          </button>
+                        ))}
+                      </section>
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <div className="timetable" data-testid="day-grid" ref={boardRef}>
+                <div className="hours">
+                  {Array.from({ length: span }, (_, index) => {
+                    const hour = openHour + index;
+                    const minutesNow = now.getHours() * 60 + now.getMinutes();
+                    const showNowLine = sameLocalDay(cursor, now) && now.getHours() === hour;
+                    const nearLabel = sameLocalDay(cursor, now) && Math.abs(hour * 60 - minutesNow) <= 20;
+                    const dayItems = visible.filter((item) => {
+                      if (!item.fireAt[0]) return false;
+                      return sameLocalDay(new Date(item.fireAt[0] * 1000), cursor);
+                    });
+                    const showEmpty = (hour === 12 || hour === 17) && slotOpen(dayItems, hour);
+                    return (
+                      <div key={hour} className="hour" data-today={nearLabel ? "true" : undefined}>
+                        <p className={`hour-label${nearLabel ? " is-now" : ""}`}>{`${String(hour).padStart(2, "0")}:00`}</p>
+                        <div className="hour-lane">
+                          {showNowLine ? (
+                            <div className="now-line" style={{ top: (now.getMinutes() / 60) * 48 }} aria-label={`Now, ${formatWhen(now)}`}>
+                              <span>
+                                {String(now.getHours()).padStart(2, "0")}:{String(now.getMinutes()).padStart(2, "0")}
+                              </span>
+                            </div>
+                          ) : null}
+                          {showEmpty ? (
+                            <div className="empty-slot empty-slot-day" data-testid="empty-slot" aria-hidden="true">
+                              <span>{String(hour).padStart(2, "0")}:00</span>
+                            </div>
+                          ) : null}
+                          {visible
+                            .filter((item) => {
+                              if (!item.fireAt[0]) return false;
+                              const date = new Date(item.fireAt[0] * 1000);
+                              return sameLocalDay(date, cursor) && date.getHours() === hour;
+                            })
+                            .map((item) => {
+                              const date = new Date((item.fireAt[0] ?? 0) * 1000);
+                              const track = 48;
+                              const at = (date.getMinutes() / 60) * track;
+                              const line = showNowLine ? (now.getMinutes() / 60) * track : -1;
+                              const marginTop = line >= 0 && at <= line ? line + 10 : at;
+                              return (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  className="slot-item"
+                                  data-testid="calendar-item"
+                                  style={{ marginTop }}
+                                  onClick={() => pickItem(item)}
+                                >
+                                  <time>{formatClock(item.fireAt[0] ?? 0)}</time>
+                                  <p className="note-md">{item.preview}</p>
+                                </button>
+                              );
+                            })}
+                        </div>
                       </div>
                     );
                   })}
                 </div>
-                );
-              })}
-            </div>
-          </div>
-        </div>
-        <div className="week-overflow">
-          {days.map((day) => {
-            const dayItems = visible.filter((item) => item.fireAt[0] && sameLocalDay(new Date(item.fireAt[0] * 1000), day));
-            const crowded = clustersOf(dayItems).filter((group) => group.length > 1).flat();
-            if (crowded.length === 0) return null;
-            const label = day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "short" });
-            return (
-              <section key={day.toISOString()} aria-label={`${crowded.length} notes on ${label}`}>
-                <h2>{crowded.length} notes, {label}</h2>
-                {crowded.map((item) => (
-                  <button key={item.id} type="button" className="overflow-row" data-testid="calendar-item" onClick={() => pickItem(item)}>
-                    <time dateTime={new Date((item.fireAt[0] ?? 0) * 1000).toISOString()}>{formatClock(item.fireAt[0] ?? 0)}</time>
-                    <p>{item.preview}</p>
-                    <StatusMark status={item.status} />
-                  </button>
-                ))}
-              </section>
-            );
-          })}
-        </div>
-        </>
-      ) : null}
-      {surface.ready && mode === "day" ? (
-        <div className="timetable" data-testid="day-grid" ref={boardRef}>
-          <div className="hours">
-            {Array.from({ length: span }, (_, index) => {
-              const hour = openHour + index;
-              const minutesNow = now.getHours() * 60 + now.getMinutes();
-              const showNow = sameLocalDay(cursor, now) && now.getHours() === hour;
-              const nearLabel = sameLocalDay(cursor, now) && Math.abs(hour * 60 - minutesNow) <= 20;
-              return (
-                <div key={hour} className="hour" data-today={nearLabel ? "true" : undefined}>
-                  <p className={`hour-label${nearLabel ? " is-now" : ""}`}>{`${String(hour).padStart(2, "0")}:00`}</p>
-                  <div className="hour-lane">
-                    {showNow ? (
-                      <div className="now-line" style={{ top: (now.getMinutes() / 60) * 48 }} aria-label={`Now, ${formatWhen(now)}`}>
-                        <span>
-                          {String(now.getHours()).padStart(2, "0")}:{String(now.getMinutes()).padStart(2, "0")}
-                        </span>
-                      </div>
+              </div>
+            )}
+            {selected && !confirming ? (
+              <div ref={detailRef} data-testid="calendar-detail" className="detail-note">
+                <p>
+                  <StatusMark status={selected.status} /> {selected.fireAt[0] ? formatQueueWhen(selected.fireAt[0], now) : ""}
+                </p>
+                <p className="note-md">{selected.preview}</p>
+                {!canMove && hint ? (
+                  <p className="hint hour-hint" data-testid="hour-hint">
+                    {hint}
+                  </p>
+                ) : null}
+                {canDiscard ? (
+                  <div>
+                    {selected.status === "signed" ? (
+                      <p data-testid="frozen-note">This event is signed, so the time is frozen. Discard it and sign again to choose a new time.</p>
                     ) : null}
-                    {visible
-                      .filter((item) => {
-                        if (!item.fireAt[0]) return false;
-                        const date = new Date(item.fireAt[0] * 1000);
-                        return sameLocalDay(date, cursor) && date.getHours() === hour;
-                      })
-                      .map((item) => {
-                        const date = new Date((item.fireAt[0] ?? 0) * 1000);
-                        const track = 48;
-                        const at = (date.getMinutes() / 60) * track;
-                        const line = showNow ? (now.getMinutes() / 60) * track : -1;
-                        const marginTop = line >= 0 && at <= line ? line + 10 : at;
-                        return (
-                        <button
-                          key={item.id}
-                          type="button"
-                          className="slot-item"
-                          data-testid="calendar-item"
-                          style={{ marginTop }}
-                          onClick={() => pickItem(item)}
-                        >
-                          <time>{formatClock(item.fireAt[0] ?? 0)}</time>
-                          <p className="note-md">{item.preview}</p>
-                          <span className="slot-status">
-                            <StatusMark status={item.status} />
-                          </span>
-                        </button>
-                        );
-                      })}
+                    <Button ref={discardRef} type="button" variant="outline" data-testid="discard" onClick={() => setConfirming(true)}>
+                      Discard
+                    </Button>
                   </div>
-                </div>
-              );
-            })}
+                ) : null}
+                {canMove ? (
+                  <div className="actions">
+                    <WhenField value={when} onChange={setWhen} testId="reschedule" hint={hint} />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      data-testid="save-time"
+                      disabled={!selected || reschedule.isPending}
+                      onClick={() => {
+                        if (!selected) return;
+                        reschedule.mutate({ id: selected.id, fireAt: when });
+                      }}
+                    >
+                      Move time
+                    </Button>
+                    {selected?.status === "approved" ? (
+                      <Button type="button" variant="ghost" data-testid="remove-draft" onClick={() => undoDiscard(selected)}>
+                        Remove
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {reschedule.error || discard.error ? <InlineError error={reschedule.error ?? discard.error} /> : null}
+              </div>
+            ) : null}
           </div>
-        </div>
-      ) : null}
-      {selected && !confirming ? (
-        <div ref={detailRef} data-testid="calendar-detail" className="detail-note">
-          <p>
-            <StatusMark status={selected.status} /> {selected.fireAt[0] ? formatQueueWhen(selected.fireAt[0], now) : ""}
-          </p>
-          <p className="note-md">{selected.preview}</p>
-          {!canMove && hint ? (
-            <p className="hint hour-hint" data-testid="hour-hint">
-              {hint}
-            </p>
-          ) : null}
-          {canDiscard ? (
-            <div>
-              {selected.status === "signed" ? (
-                <p data-testid="frozen-note">This event is signed, so the time is frozen. Discard it and sign again to choose a new time.</p>
-              ) : null}
-              <Button ref={discardRef} type="button" variant="outline" data-testid="discard" onClick={() => setConfirming(true)}>
-                Discard
-              </Button>
-            </div>
-          ) : null}
-          {canMove ? (
-            <div className="actions">
-              <WhenField value={when} onChange={setWhen} testId="reschedule" hint={hint} />
-              <Button
-                type="button"
-                variant="outline"
-                data-testid="save-time"
-                disabled={!selected || reschedule.isPending}
-                onClick={() => {
-                  if (!selected) return;
-                  reschedule.mutate({ id: selected.id, fireAt: when });
-                }}
-              >
-                Move time
-              </Button>
-              {selected?.status === "approved" ? (
-                <Button type="button" variant="ghost" data-testid="remove-draft" onClick={() => undoDiscard(selected)}>
-                  Remove
-                </Button>
-              ) : null}
-            </div>
-          ) : null}
-          {reschedule.error || discard.error ? <InlineError error={reschedule.error ?? discard.error} /> : null}
+          <aside className="queue-plan-rail" aria-label="Drafts and upcoming">
+            <section className="queue-rail-block" aria-labelledby="queue-drafts-heading">
+              <h2 id="queue-drafts-heading">Drafts</h2>
+              {drafts.length === 0 ? <p className="queue-rail-empty">No saved drafts.</p> : null}
+              {drafts.map((row) => (
+                <div key={row.id} className="queue-rail-row" data-testid="queue-draft-row">
+                  <p className="queue-rail-preview">{row.preview || "Empty draft"}</p>
+                  {row.fireAt ? (
+                    <time dateTime={new Date(row.fireAt * 1000).toISOString()}>{formatQueueWhen(row.fireAt, now)}</time>
+                  ) : null}
+                </div>
+              ))}
+            </section>
+            <section className="queue-rail-block" aria-labelledby="queue-upcoming-heading">
+              <h2 id="queue-upcoming-heading">Upcoming</h2>
+              {railUpcoming.length === 0 ? <p className="queue-rail-empty">No notes this week.</p> : null}
+              {railUpcoming.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`queue-rail-row${selected?.id === item.id ? " is-current" : ""}`}
+                  data-testid="queue-upcoming-row"
+                  onClick={() => pickItem(item)}
+                >
+                  <p className="queue-rail-preview">{item.preview}</p>
+                  <time dateTime={new Date((item.fireAt[0] ?? 0) * 1000).toISOString()}>
+                    {item.fireAt[0] ? formatQueueWhen(item.fireAt[0], now) : ""}
+                  </time>
+                </button>
+              ))}
+            </section>
+          </aside>
         </div>
       ) : null}
       <ConfirmSheet
@@ -475,7 +499,6 @@ function WeekCard({ item, top, onSelect }: { item: Item; top: string; onSelect: 
       <div className="wevt-fit">
         <div className="meta">
           <time>{formatClock(item.fireAt[0] ?? 0)}</time>
-          <StatusMark status={item.status} />
         </div>
         <p className="note-sm">{item.preview}</p>
         {excerpt && tall ? <p className="wevt-excerpt literata-preview">{excerpt}</p> : null}

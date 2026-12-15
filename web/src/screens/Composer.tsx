@@ -5,9 +5,9 @@ import { api, signWithBrowser, type Item, type Nip46Info, type Profile } from ".
 import { draftsOf, type DraftRow } from "../drafts";
 import { appendMediaUrls, classifyMediaUrl, type MediaRef } from "../media";
 import { NotePreview } from "../NotePreview";
-import { formatQueueWhen, formatWhen, localZoneLabel, startOfWeek } from "../format";
-import { StatusMark } from "../status";
+import { formatQueueWhen, formatWhen, localZoneLabel } from "../format";
 import { containsPrivateKey, pasteWarning } from "../../../src/domain/private-key.js";
+import { shortNpub } from "../npub";
 import { InlineError } from "../states";
 import { notifyError, notifySuccess } from "../toasts";
 import { flyScheduleChip } from "../theme/motion";
@@ -15,6 +15,17 @@ import { useHourHint } from "../hour-hint";
 import { WhenField } from "../WhenField";
 
 type Kind = "note" | "thread" | "reply";
+
+type Segment = { id: string; text: string; finisher: boolean };
+
+function newSegment(text = "", finisher = false): Segment {
+  const id = globalThis.crypto?.randomUUID?.() ?? `part-${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+  return { id, text, finisher };
+}
+
+function onePart(): Segment[] {
+  return [newSegment()];
+}
 
 const unknownCopy = "This schedule is not confirmed yet. Check the queue, then try again if the note is not there.";
 const pendingCopy = "Signing…";
@@ -122,19 +133,27 @@ export function Composer({
   onViewQueue,
   headingId,
   active = true,
+  tourStep,
 }: {
   profile: Profile;
   onRepair?: () => void;
   onViewQueue?: () => void;
   headingId?: string;
   active?: boolean;
+  tourStep?: string;
 }) {
   const queryClient = useQueryClient();
   const editor = useRef<HTMLTextAreaElement>(null);
+  const partRefs = useRef<(HTMLTextAreaElement | null)[]>([]);
+  const focusIndex = useRef<number | null>(null);
   const [kind, setKind] = useState<Kind>("note");
+  useEffect(() => {
+    if (tourStep === "image") setKind("note");
+  }, [tourStep]);
   const [when, setWhen] = useState(() => Math.floor(Date.now() / 1000) + 60 * 60);
   const [note, setNote] = useState("");
-  const [parts, setParts] = useState(["", ""]);
+  const [parts, setParts] = useState<Segment[]>(onePart);
+  const [activePart, setActivePart] = useState(0);
   const [ref, setRef] = useState("");
   const [context, setContext] = useState("");
   const [reply, setReply] = useState("");
@@ -180,17 +199,8 @@ export function Composer({
     performance.mark("drafts-painted");
     performance.measure("drafts-list-paint", "drafts-data-ready", "drafts-painted");
   }, [queue.isSuccess, queue.data]);
-  const weekStart = Math.floor(startOfWeek(new Date()).getTime() / 1000);
-  const weekEnd = weekStart + 7 * 24 * 60 * 60;
   const stored = (queue.data ?? []).filter((item) => ["draft", "suggestion", "approved", "signed", "queued", "sent", "failed", "missed"].includes(item.status));
   const drafts = draftsOf(stored, profile.id);
-  const scheduled = stored.filter((item) => item.status !== "draft");
-  const upcoming = scheduled
-    .filter((item) => {
-      const at = item.fireAt[0] ?? 0;
-      return at >= weekStart && at < weekEnd;
-    })
-    .sort((left, right) => (left.fireAt[0] ?? 0) - (right.fireAt[0] ?? 0));
   const nip46 = useQuery({
     queryKey: ["nip46", profile.id],
     queryFn: () => api<Nip46Info>(`/api/nip46?profileId=${profile.id}`),
@@ -201,12 +211,25 @@ export function Composer({
     if (!node) return;
     node.style.height = "";
   }, [note, reply, parts, kind]);
-  const title = kind === "thread" ? "Write a thread" : kind === "reply" ? "Write a reply" : "Write a note";
-  const text = kind === "note" ? note : kind === "reply" ? reply : parts[0] ?? "";
-  const texts = kind === "note" ? [note] : kind === "reply" ? [reply] : parts;
+  useLayoutEffect(() => {
+    if (kind !== "thread" || tourStep === "thread" || tourStep === "image") return;
+    const index = focusIndex.current;
+    if (index == null) return;
+    const node = partRefs.current[index];
+    if (!node) return;
+    focusIndex.current = null;
+    node.focus();
+    setActivePart(index);
+    node.scrollIntoView({ block: "nearest" });
+  }, [parts, kind, tourStep]);
+  // Keep the 720×320 note and the Write a note heading while a tip is up, even if Thread is selected.
+  const tipHoldsNote = tourStep === "thread" || tourStep === "image";
+  const title = tipHoldsNote ? "Write a note" : kind === "thread" ? "Write a thread" : kind === "reply" ? "Write a reply" : "Write a note";
+  const threadText = parts[Math.min(activePart, Math.max(parts.length - 1, 0))]?.text ?? "";
+  const text = kind === "note" ? note : kind === "reply" ? reply : threadText;
+  const texts = kind === "note" ? [note] : kind === "reply" ? [reply] : parts.map((part) => part.text);
   const mediaUrls = media.map((item) => item.url);
   const blocked = texts.some((value) => containsPrivateKey(value)) || mediaUrls.some((url) => containsPrivateKey(url));
-  const queueRows = upcoming;
 
   function withMedia(content: string): string {
     return appendMediaUrls(content, mediaUrls);
@@ -221,8 +244,8 @@ export function Composer({
     if (kind === "thread") {
       return {
         type: "thread",
-        segments: parts.map((content, index) => ({
-          content: index === 0 ? withMedia(content) : content,
+        segments: parts.map((part, index) => ({
+          content: index === 0 ? withMedia(part.text) : part.text,
           proposedFireAt: fireAt + index,
         })),
       };
@@ -324,7 +347,8 @@ export function Composer({
       setMedia([]);
       setMediaUrl("");
       setNote("");
-      setParts(["", ""]);
+      setParts(onePart());
+      setActivePart(0);
       setReply("");
       setContext("");
       setRef("");
@@ -368,7 +392,8 @@ export function Composer({
     setReplyCarry(null);
     setKind("note");
     setNote("");
-    setParts(["", ""]);
+    setParts(onePart());
+    setActivePart(0);
     setReply("");
     setRef("");
     setContext("");
@@ -432,7 +457,9 @@ export function Composer({
     setContext("");
     if (draft.type === "thread" && draft.segments && draft.segments.length > 0) {
       setKind("thread");
-      setParts(draft.segments.map((segment) => segment.content));
+      setParts(draft.segments.map((segment) => newSegment(segment.content ?? "")));
+      setActivePart(0);
+      focusIndex.current = 0;
       const first = draft.segments[0]?.proposedFireAt;
       if (typeof first === "number") setWhen(first);
       setNote("");
@@ -442,7 +469,8 @@ export function Composer({
       setReply(draft.content ?? "");
       if (typeof draft.proposedFireAt === "number") setWhen(draft.proposedFireAt);
       setNote("");
-      setParts(["", ""]);
+      setParts(onePart());
+      setActivePart(0);
       if (draft.target) {
         setRef(draft.target.eventId);
         setContext(`${draft.target.eventId}\nby ${draft.target.pubkey}`);
@@ -452,10 +480,41 @@ export function Composer({
       setKind("note");
       setNote(draft.content ?? "");
       if (typeof draft.proposedFireAt === "number") setWhen(draft.proposedFireAt);
-      setParts(["", ""]);
+      setParts(onePart());
+      setActivePart(0);
       setReply("");
     }
     window.setTimeout(() => editor.current?.focus(), 0);
+  }
+
+  function addPartBelow() {
+    revision.current += 1;
+    const index = Math.min(activePart, parts.length - 1);
+    const at = parts[index]?.finisher ? index : index + 1;
+    focusIndex.current = at;
+    const next = [...parts];
+    next.splice(at, 0, newSegment());
+    setParts(next);
+  }
+
+  function addFinisher() {
+    const existing = parts.findIndex((part) => part.finisher);
+    if (existing !== -1) {
+      partRefs.current[existing]?.focus();
+      setActivePart(existing);
+      return;
+    }
+    revision.current += 1;
+    focusIndex.current = parts.length;
+    setParts([...parts, newSegment("", true)]);
+  }
+
+  function removePart(index: number) {
+    if (parts.length < 2) return;
+    revision.current += 1;
+    const next = parts.filter((_, itemIndex) => itemIndex !== index);
+    focusIndex.current = Math.min(index, next.length - 1);
+    setParts(next);
   }
 
   function shownDraft(): Snapshot | null {
@@ -469,31 +528,93 @@ export function Composer({
   const liveDraft = shownDraft();
   const outcomeShowing = save.isPending || Boolean(formError) || Boolean(unconfirmed && liveDraft && unconfirmed.profileId === profile.id && sameSnapshot(unconfirmed.draft, liveDraft));
   const previewSource =
-    kind === "note" ? ({ kind: "note", note: withMedia(note) } as const) : kind === "thread" ? ({ kind: "thread", parts: parts.map((part, index) => (index === 0 ? withMedia(part) : part)) } as const) : ({ kind: "reply", reply: withMedia(reply) } as const);
+    kind === "note" ? ({ kind: "note", note: withMedia(note) } as const) : kind === "thread" ? ({ kind: "thread", parts: parts.map((part, index) => (index === 0 ? withMedia(part.text) : part.text)) } as const) : ({ kind: "reply", reply: withMedia(reply) } as const);
 
   return (
-    <div className="split">
+    <div className="split compose-live">
+      <aside className="compose-drafts" aria-label="Drafts">
+        <section className="drafts-pane" aria-labelledby="drafts-heading" data-testid="drafts-desk">
+          <div className="pane-head">
+            <h2 id="drafts-heading">Drafts</h2>
+            <button type="button" className="text-link" data-testid="new-draft" onClick={blankEditor}>
+              New draft
+            </button>
+          </div>
+          {drafts.length === 0 && queue.isSuccess ? <p data-testid="drafts-empty">No saved drafts.</p> : null}
+          {drafts.length > 0 ? (
+            <ul className="draft-list">
+              {drafts.map((row) => (
+                <li key={row.id}>
+                  <button
+                    type="button"
+                    className="draft-row"
+                    data-testid="draft-row"
+                    data-draft-id={row.id}
+                    aria-current={draftId === row.id ? "true" : undefined}
+                    onClick={() => loadDraft(row)}
+                  >
+                    <span className="q-preview note-md">{row.preview || "Empty draft"}</span>
+                    <time dateTime={new Date(row.fireAt * 1000).toISOString()}>
+                      <span className="when-unit">{formatQueueWhen(row.fireAt)}</span>
+                    </time>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </section>
+        <div className="compose-drafts-foot">
+          <button type="button" className="text-link" data-testid="view-queue" onClick={() => onViewQueue?.()}>
+            View queue
+          </button>
+        </div>
+      </aside>
       <section className="write-pane">
         <h1 id={headingId ?? "compose-heading"} tabIndex={-1}>
           {title}
         </h1>
-        <div className="tabs" role="group" aria-label="Post kind">
+        <div className="tabs" role="group" aria-label="Post kind" data-kind={kind}>
           {(["note", "thread", "reply"] as const).map((value) => (
-            <button key={value} type="button" className="tab" aria-pressed={kind === value} data-testid={`kind-${value}`} onClick={() => setKind(value)}>
+            <button
+              key={value}
+              type="button"
+              className="tab"
+              aria-pressed={kind === value}
+              data-testid={`kind-${value}`}
+              data-tour={value === "thread" ? "compose-thread" : undefined}
+              onClick={() => {
+                setKind(value);
+                if (value === "thread" && kind !== "thread" && tourStep !== "thread" && tourStep !== "image") focusIndex.current = 0;
+              }}
+            >
               {value[0]?.toUpperCase()}
               {value.slice(1)}
             </button>
           ))}
         </div>
         <div className="compose-stage">
+          {!tipHoldsNote ? (
+            <div className="note-author" data-testid="note-author">
+              <span className="note-author-mark" data-letter={(profile.label.trim()[0] ?? "?").toUpperCase()} aria-hidden="true" />
+              <span className="note-author-name">{profile.label}</span>
+              <span className="note-author-id">{shortNpub(profile.pubkey)}</span>
+              <span className="meta-pair note-count" data-quiet={text.length < 240 ? "true" : undefined}>
+                <span className="meta-name">Count</span>
+                <span className="char-count" aria-live={text.length > 280 ? "polite" : "off"} aria-label={`${text.length} of 280 characters`}>
+                  {text.length} / 280
+                </span>
+              </span>
+            </div>
+          ) : null}
           <div className="compose-pair">
             <div className="compose-fields">
-              {kind === "note" ? (
+              {tipHoldsNote || kind === "note" ? (
                 <textarea
                   id="compose-note"
                   ref={editor}
                   className="editor note-lg literata-reading"
                   data-testid="note-text"
+                  data-tour="compose-note"
                   aria-labelledby={headingId ?? "compose-heading"}
                   aria-invalid={blocked || undefined}
                   aria-describedby={blocked ? "private-key-alert" : undefined}
@@ -509,35 +630,62 @@ export function Composer({
                   }}
                   />
               ) : null}
-              {kind === "thread" ? (
-                <div data-testid="thread-editor">
-                  {parts.map((part, index) => (
-                    <textarea
-                      key={index}
-                      ref={index === 0 ? editor : undefined}
-                      className="editor note-lg literata-reading"
-                      data-testid="thread-part"
-                      aria-label={index === 0 ? "Root post" : "Reply"}
-                      aria-invalid={blocked || undefined}
-                      aria-describedby={blocked ? "private-key-alert" : undefined}
-                      placeholder={index === 0 ? "Root post" : "Reply"}
-                      value={part}
-                      onChange={(event) => {
-                        revision.current += 1;
-                        setParts(parts.map((item, itemIndex) => (itemIndex === index ? event.target.value : item)));
-                      }}
-                      onKeyDown={(event) => {
-                        if (blocked) return;
-                        if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && profile.criteriaState !== "invalid") save.mutate();
-                      }}
-                    />
-                  ))}
-                  <Button type="button" variant="outline" size="sm" data-testid="add-part" onClick={() => setParts([...parts, ""])}>
-                    Add post
-                  </Button>
+              {!tipHoldsNote && kind === "thread" ? (
+                <div className="thread-editor" data-testid="thread-editor" data-count={parts.length}>
+                  <ol className="thread-segments">
+                    {parts.map((part, index) => (
+                      <li key={part.id} className="thread-segment" data-finisher={part.finisher ? "true" : undefined}>
+                        <div className="thread-mark">
+                          <span className="thread-num" data-testid="thread-number" aria-hidden="true">
+                            {index + 1}/{parts.length}
+                          </span>
+                          <span className="thread-count" data-testid="thread-count" data-quiet={part.text.length < 240 ? "true" : undefined} aria-hidden="true">
+                            {part.text.length}
+                          </span>
+                          {part.finisher ? <span className="thread-role" aria-hidden="true">Finisher</span> : null}
+                        </div>
+                        <textarea
+                          ref={(node) => {
+                            partRefs.current[index] = node;
+                            if (index === 0) editor.current = node;
+                          }}
+                          className="editor note-lg literata-reading thread-part"
+                          data-testid="thread-part"
+                          aria-label={part.finisher ? `Finisher, part ${index + 1} of ${parts.length}` : `Part ${index + 1} of ${parts.length}`}
+                          aria-invalid={blocked || undefined}
+                          aria-describedby={blocked ? "private-key-alert" : undefined}
+                          placeholder={part.finisher ? "Close the thread" : index === 0 ? "Write a note" : "Next part"}
+                          value={part.text}
+                          onFocus={() => setActivePart(index)}
+                          onChange={(event) => {
+                            const value = event.target.value;
+                            revision.current += 1;
+                            setParts((current) => current.map((item) => (item.id === part.id ? { ...item, text: value } : item)));
+                          }}
+                          onKeyDown={(event) => {
+                            if (blocked) return;
+                            if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && profile.criteriaState !== "invalid") save.mutate();
+                          }}
+                        />
+                        {parts.length > 1 ? (
+                          <button type="button" className="thread-remove" data-testid="remove-part" aria-label={`Remove part ${index + 1}`} onClick={() => removePart(index)}>
+                            Remove
+                          </button>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ol>
+                  <div className="thread-continue">
+                    <button type="button" className="thread-quiet" data-testid="add-part" onClick={addPartBelow}>
+                      Add post below
+                    </button>
+                    <button type="button" className="thread-quiet" data-testid="add-finisher" onClick={addFinisher}>
+                      Add thread finisher
+                    </button>
+                  </div>
                 </div>
               ) : null}
-              {kind === "reply" ? (
+              {!tipHoldsNote && kind === "reply" ? (
                 <div>
                   <Input label="Note id or nevent" data-testid="note-ref" placeholder="Note id or nevent" value={ref} onChange={(event) => { setReplyCarry(null); setRef(event.target.value); }} />
                   <Button
@@ -581,7 +729,7 @@ export function Composer({
                   <p>{pasteWarning}</p>
                 </div>
               ) : null}
-              <details className="media-attach" data-testid="media-attach">
+              <details className="media-attach" data-testid="media-attach" data-tour="compose-media">
                 <summary>Add image or video</summary>
                 <div className="media-attach-row">
                   <Input
@@ -628,7 +776,6 @@ export function Composer({
                 ) : null}
               </details>
             </div>
-            <NotePreview source={previewSource} author={profile.label} when={when} media={media} />
           </div>
         </div>
         <div className="composer-foot">
@@ -637,12 +784,14 @@ export function Composer({
               <span className="meta-name">When</span>
               <WhenField value={when} onChange={(next) => { revision.current += 1; setWhen(next); }} invalid={Boolean(formError)} hint={hint} />
             </span>
-            <span className="meta-pair">
-              <span className="meta-name">Count</span>
-              <span className="char-count" aria-live={text.length > 280 ? "polite" : "off"} aria-label={`${text.length} of 280 characters`}>
-                {text.length} / 280
+            {tipHoldsNote ? (
+              <span className="meta-pair">
+                <span className="meta-name">Count</span>
+                <span className="char-count" aria-live={text.length > 280 ? "polite" : "off"} aria-label={`${text.length} of 280 characters`}>
+                  {text.length} / 280
+                </span>
               </span>
-            </span>
+            ) : null}
           </div>
           {profile.criteriaState === "invalid" ? (
             <div className="error" role="alert" data-testid="repair-note">
@@ -679,81 +828,9 @@ export function Composer({
           </div>
         </div>
       </section>
-      <aside className="queue-pane" aria-label="Upcoming">
-        <section className="drafts-pane" aria-labelledby="drafts-heading" data-testid="drafts-desk">
-          <div className="pane-head">
-            <h2 id="drafts-heading">Drafts</h2>
-            <button type="button" className="text-link" data-testid="new-draft" onClick={blankEditor}>
-              New note
-            </button>
-          </div>
-          {drafts.length === 0 && queue.isSuccess ? <p data-testid="drafts-empty">No saved drafts.</p> : null}
-          {drafts.length > 0 ? (
-            <ul className="draft-list">
-              {drafts.map((row) => (
-                <li key={row.id}>
-                  <button
-                    type="button"
-                    className="draft-row"
-                    data-testid="draft-row"
-                    data-draft-id={row.id}
-                    aria-current={draftId === row.id ? "true" : undefined}
-                    onClick={() => loadDraft(row)}
-                  >
-                    <time dateTime={new Date(row.fireAt * 1000).toISOString()}>
-                      <span className="when-unit">{formatQueueWhen(row.fireAt)}</span>
-                      <span className="when-unit">{localZoneLabel(row.fireAt)}</span>
-                    </time>
-                    <span className="q-preview note-md">{row.preview}</span>
-                    <StatusMark status="draft" />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-        </section>
-        <div className="pane-head">
-          <h2>Upcoming</h2>
-          <button type="button" className="text-link" data-testid="view-queue" onClick={() => onViewQueue?.()}>
-            View queue
-          </button>
-        </div>
-        {queue.isPending && !queue.data ? <p data-testid="rail-loading">Loading queue…</p> : null}
-        {queueRows.length === 0 && !queue.isPending ? <p>{scheduled.length === 0 ? "No notes in the queue." : "No notes scheduled this week."}</p> : null}
-        <div className="rail-summary">
-          {queueRows[0] ? (
-            <div className="rail-next">
-              <p className="sum-count">{upcoming.length} upcoming</p>
-              <time>
-                {queueRows[0].fireAt[0] ? (
-                  <>
-                    <span className="when-unit">{formatQueueWhen(queueRows[0].fireAt[0])}</span>
-                    <span className="when-unit">{localZoneLabel(queueRows[0].fireAt[0])}</span>
-                  </>
-                ) : null}
-              </time>
-              <p className="rail-excerpt">{queueRows[0].preview}</p>
-              <StatusMark status={queueRows[0].status} />
-            </div>
-          ) : null}
-        </div>
-        <div className="queue-list rail-list">
-          {queueRows.map((item) => (
-            <article key={item.id} className="q-row" data-testid={item.id === "composer-draft" ? "composer-draft" : undefined}>
-              <time>
-                {item.fireAt[0] ? (
-                  <>
-                    <span className="when-unit">{formatQueueWhen(item.fireAt[0])}</span>
-                    <span className="when-unit">{localZoneLabel(item.fireAt[0])}</span>
-                  </>
-                ) : null}
-              </time>
-              <p className="q-preview note-md">{item.preview}</p>
-              <StatusMark status={item.status} />
-            </article>
-          ))}
-        </div>
-      </aside>
+      <div className="compose-side queue-pane">
+        <NotePreview source={previewSource} author={profile.label} handle={profile.label} when={when} media={media} />
+      </div>
     </div>
   );
 }

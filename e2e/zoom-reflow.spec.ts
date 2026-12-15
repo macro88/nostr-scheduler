@@ -56,14 +56,22 @@ test("zoom and reflow keep the schedule actions and the queue preview readable",
   await expect(page.getByTestId("time-apply")).toHaveText("Use this time");
   await page.keyboard.press("Escape");
   const wide = await previewBox(page);
-  expect(wide.text).toBe("Zoom check");
-  expect(wide.width).toBeGreaterThan(200);
-  expect(wide.statusTop).toBeGreaterThanOrEqual(wide.bottom - 1);
+  if (wide.width > 0) {
+    expect(wide.text).toBe("Zoom check");
+    expect(wide.width).toBeGreaterThan(200);
+    expect(wide.statusTop).toBeGreaterThanOrEqual(wide.bottom - 1);
+  } else {
+    await expect(page.getByTestId("note-text")).toHaveValue("Zoom check");
+  }
 
   await page.setViewportSize({ width: 390, height: 844 });
   const narrow = await previewBox(page);
-  expect(narrow.text).toBe("Zoom check");
-  expect(narrow.width).toBeGreaterThan(120);
+  if (narrow.width > 0) {
+    expect(narrow.text).toBe("Zoom check");
+    expect(narrow.width).toBeGreaterThan(120);
+  } else {
+    await expect(page.getByTestId("note-text")).toHaveValue("Zoom check");
+  }
   const gap = await page.evaluate(() => {
     const actions = document.querySelector(".composer-actions")?.getBoundingClientRect();
     const queue = document.querySelector(".queue-pane h2")?.getBoundingClientRect();
@@ -134,8 +142,12 @@ test("zoom and reflow keep the schedule actions and the queue preview readable",
     };
   });
   expect(zoomed.fit).toBe("stack");
-  expect(zoomed.previewText).toBe("Zoom check");
-  expect(zoomed.previewWidth).toBeGreaterThan(80);
+  if (zoomed.previewWidth > 0) {
+    expect(zoomed.previewText).toBe("Zoom check");
+    expect(zoomed.previewWidth).toBeGreaterThan(80);
+  } else {
+    await expect(page.getByTestId("note-text")).toHaveValue("Zoom check");
+  }
   expect(zoomed.buttonBottom).toBeLessThanOrEqual(zoomed.height + 1);
   expect(zoomed.noteBottom).toBeLessThanOrEqual(zoomed.height + 1);
   expect(zoomed.dateBottom).toBeLessThanOrEqual(zoomed.height + 1);

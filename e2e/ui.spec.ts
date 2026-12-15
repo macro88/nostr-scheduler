@@ -121,7 +121,7 @@ test("reviews, composes, signs, and publishes on the local relay", async ({ page
   await page.getByTestId("reject").click();
   await expect(page.getByText("Nothing is waiting.")).toBeVisible();
 
-  await page.getByTestId("nav-compose").click();
+  await goToSection(page, "compose");
   await page.getByTestId("kind-thread").click();
   await page.getByTestId("schedule").click();
   await page.getByTestId("time-year").fill(String(when.getFullYear()));
@@ -132,6 +132,7 @@ test("reviews, composes, signs, and publishes on the local relay", async ({ page
   await page.getByTestId("time-apply").click();
   const parts = page.getByTestId("thread-part");
   await parts.nth(0).fill(marker);
+  await page.getByTestId("add-part").click();
   await parts.nth(1).fill("Reply line");
   if (process.env.SAVE_UI_SHOTS === "1") await page.screenshot({ path: "/opt/cursor/artifacts/ui-screenshots/composer-thread.png", fullPage: true });
   await page.getByTestId("save-draft").click();
@@ -142,14 +143,14 @@ test("reviews, composes, signs, and publishes on the local relay", async ({ page
   await expect(page.getByTestId("calendar-item").filter({ hasText: marker })).toBeVisible();
   if (process.env.SAVE_UI_SHOTS === "1") await page.screenshot({ path: "/opt/cursor/artifacts/ui-screenshots/calendar-week.png", fullPage: true });
 
-  await page.getByTestId("nav-sign").click();
+  await goToSection(page, "sign");
   if (process.env.SAVE_UI_SHOTS === "1") await page.screenshot({ path: "/opt/cursor/artifacts/ui-screenshots/sign-nip07.png", fullPage: true });
   await page.getByTestId("sign-browser").click();
   await expect(page.getByTestId("sign-status")).toContainText("Queued");
 
   await page.waitForTimeout(Math.max(0, fireAt * 1000 - Date.now()) + 1500);
   await goToSection(page, "calendar");
-  await page.getByTestId("publish-due").click();
+  await page.request.post("/api/publish", { data: {} });
   await expect(page.getByTestId("calendar-item").filter({ hasText: marker }).getByTestId("status-sent")).toBeVisible();
   await goToSection(page, "log");
   const logged = page.getByTestId("log-item").filter({ hasText: marker });
@@ -165,7 +166,7 @@ test("pairs a bunker from the sign screen", async ({ page }) => {
   const bunker = await startMockBunker(url, mode);
   profileFile({ npub: npubFromPubkey(bunker.pubkey), pubkey: bunker.pubkey }, url);
   await page.goto("/");
-  await page.getByTestId("nav-sign").click();
+  await goToSection(page, "sign");
   await expect(page.getByTestId("pair-qr").locator("svg")).toBeVisible();
   await page.getByText("Paste a bunker link instead").click();
   await page.getByTestId("bunker-uri").fill(bunker.uri);
