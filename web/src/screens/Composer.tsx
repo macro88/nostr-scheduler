@@ -7,6 +7,7 @@ import { appendMediaUrls, classifyMediaUrl, type MediaRef } from "../media";
 import { NotePreview } from "../NotePreview";
 import { formatQueueWhen, formatWhen, localZoneLabel } from "../format";
 import { containsPrivateKey, pasteWarning } from "../../../src/domain/private-key.js";
+import { humanError } from "../humanError";
 import { shortNpub } from "../npub";
 import { InlineError } from "../states";
 import { notifyError, notifySuccess } from "../toasts";
@@ -269,6 +270,15 @@ export function Composer({
     return "needs-sign";
   }
 
+  function showFormError(error: unknown): void {
+    setFormError(error);
+    if (humanError(error).field === "content") window.setTimeout(() => editor.current?.focus(), 0);
+  }
+
+  function clearFieldError(field: "content" | "when"): void {
+    setFormError((current: unknown) => (current && humanError(current).field === field ? null : current));
+  }
+
   const save = useMutation({
     mutationFn: async () => {
       if (scheduling.current) throw new ScheduleBusy();
@@ -366,7 +376,7 @@ export function Composer({
         return;
       }
       setUnconfirmed(null);
-      setFormError(error);
+      showFormError(error);
     },
   });
   const keep = useMutation({
@@ -383,7 +393,7 @@ export function Composer({
       void queryClient.invalidateQueries({ queryKey: ["items"] });
       editor.current?.focus();
     },
-    onError: (error) => setFormError(error),
+    onError: (error) => showFormError(error),
   });
 
   function blankEditor() {
@@ -439,7 +449,7 @@ export function Composer({
       if (!response.ok || !payload.url) throw new Error(payload.error ?? "media upload failed");
       addMediaUrl(payload.url);
     } catch (error) {
-      setFormError(error);
+      showFormError(error);
     } finally {
       setMediaBusy(false);
       if (fileInput.current) fileInput.current.value = "";
@@ -526,6 +536,9 @@ export function Composer({
   }
 
   const liveDraft = shownDraft();
+  const shownError = formError ? humanError(formError) : null;
+  const contentInvalid = shownError?.field === "content";
+  const contentDescribedBy = blocked ? "private-key-alert" : contentInvalid ? "compose-form-error" : undefined;
   const outcomeShowing = save.isPending || Boolean(formError) || Boolean(unconfirmed && liveDraft && unconfirmed.profileId === profile.id && sameSnapshot(unconfirmed.draft, liveDraft));
   const previewSource =
     kind === "note" ? ({ kind: "note", note: withMedia(note) } as const) : kind === "thread" ? ({ kind: "thread", parts: parts.map((part, index) => (index === 0 ? withMedia(part.text) : part.text)) } as const) : ({ kind: "reply", reply: withMedia(reply) } as const);
@@ -616,13 +629,15 @@ export function Composer({
                   data-testid="note-text"
                   data-tour="compose-note"
                   aria-labelledby={headingId ?? "compose-heading"}
-                  aria-invalid={blocked || undefined}
-                  aria-describedby={blocked ? "private-key-alert" : undefined}
+                  aria-invalid={blocked || contentInvalid || undefined}
+                  aria-describedby={contentDescribedBy}
                   placeholder="Write a note"
                   value={note}
                   onChange={(event) => {
                     revision.current += 1;
-                    setNote(event.target.value);
+                    const value = event.target.value;
+                    setNote(value);
+                    if (value.trim()) clearFieldError("content");
                   }}
                   onKeyDown={(event) => {
                     if (blocked) return;
@@ -652,8 +667,8 @@ export function Composer({
                           className="editor note-lg literata-reading thread-part"
                           data-testid="thread-part"
                           aria-label={part.finisher ? `Finisher, part ${index + 1} of ${parts.length}` : `Part ${index + 1} of ${parts.length}`}
-                          aria-invalid={blocked || undefined}
-                          aria-describedby={blocked ? "private-key-alert" : undefined}
+                          aria-invalid={blocked || contentInvalid || undefined}
+                          aria-describedby={contentDescribedBy}
                           placeholder={part.finisher ? "Close the thread" : index === 0 ? "Write a note" : "Next part"}
                           value={part.text}
                           onFocus={() => setActivePart(index)}
@@ -661,6 +676,8 @@ export function Composer({
                             const value = event.target.value;
                             revision.current += 1;
                             setParts((current) => current.map((item) => (item.id === part.id ? { ...item, text: value } : item)));
+                            const next = parts.map((item) => (item.id === part.id ? value : item.text));
+                            if (next.every((item) => item.trim())) clearFieldError("content");
                           }}
                           onKeyDown={(event) => {
                             if (blocked) return;
@@ -709,13 +726,15 @@ export function Composer({
                     className="editor note-lg literata-reading"
                     data-testid="reply-text"
                     aria-label="Your reply"
-                    aria-invalid={blocked || undefined}
-                    aria-describedby={blocked ? "private-key-alert" : undefined}
+                    aria-invalid={blocked || contentInvalid || undefined}
+                    aria-describedby={contentDescribedBy}
                     placeholder="Your reply"
                     value={reply}
                     onChange={(event) => {
                       revision.current += 1;
-                      setReply(event.target.value);
+                      const value = event.target.value;
+                      setReply(value);
+                      if (value.trim()) clearFieldError("content");
                     }}
                     onKeyDown={(event) => {
                       if (blocked) return;
@@ -782,7 +801,16 @@ export function Composer({
           <div className="composer-meta" role="group" aria-label="When and length">
             <span className="meta-pair">
               <span className="meta-name">When</span>
-              <WhenField value={when} onChange={(next) => { revision.current += 1; setWhen(next); }} invalid={Boolean(formError)} hint={hint} />
+              <WhenField
+                value={when}
+                onChange={(next) => {
+                  revision.current += 1;
+                  setWhen(next);
+                  clearFieldError("when");
+                }}
+                invalid={shownError?.field === "when"}
+                hint={hint}
+              />
             </span>
             {tipHoldsNote ? (
               <span className="meta-pair">
@@ -810,7 +838,7 @@ export function Composer({
           {unconfirmed && liveDraft && unconfirmed.profileId === profile.id && sameSnapshot(unconfirmed.draft, liveDraft) && !save.isPending ? (
             <p className="schedule-unknown" role="status" data-testid="schedule-unknown">{unknownCopy}</p>
           ) : null}
-          {formError ? <InlineError error={formError} fallback="The note could not be saved. Try again." /> : null}
+          {formError ? <InlineError id="compose-form-error" error={formError} fallback="The note could not be saved. Try again." /> : null}
           <div className="composer-actions">
             <Button type="button" variant="ghost" data-testid="save-note" onClick={() => keep.mutate()} disabled={blocked || keep.isPending || save.isPending}>
               Save without scheduling

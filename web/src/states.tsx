@@ -1,5 +1,6 @@
 import { InlineError as LibraryInlineError, Skeleton } from "@macro88/ui";
-import { genericChangeError, plainError } from "./errors";
+import { genericChangeError } from "./errors";
+import { humanError, visibleDetail } from "./humanError";
 
 export function LoadingBlock({ pending, label }: { pending: boolean; label: string }) {
   if (!pending) return null;
@@ -10,16 +11,17 @@ export function LoadingBlock({ pending, label }: { pending: boolean; label: stri
   );
 }
 
-export function InlineError({ error, fallback }: { error: unknown; fallback?: string }) {
-  const plain = plainError(error);
-  const message = fallback && plain.message === genericChangeError ? fallback : plain.message;
+export function InlineError({ error, fallback, id }: { error: unknown; fallback?: string; id?: string }) {
+  const human = humanError(error);
+  const message = fallback && human.sentence === genericChangeError ? fallback : human.sentence;
+  const detail = visibleDetail(human, import.meta.env.DEV);
   return (
     <div data-testid="inline-error" className="error">
-      <LibraryInlineError>{message}</LibraryInlineError>
-      {plain.detail && plain.detail !== message ? (
-        <details>
+      <LibraryInlineError id={id}>{message}</LibraryInlineError>
+      {detail ? (
+        <details className="error-detail">
           <summary>Technical detail</summary>
-          <p>{plain.detail}</p>
+          <p>{detail}</p>
         </details>
       ) : null}
     </div>

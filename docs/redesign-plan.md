@@ -108,14 +108,15 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ## R4 — Human errors
 
-- [ ] Depends on: R2 (can land parallel with R3)
-- [ ] Files: error/toast mapping, compose submit error UI, API error boundary presentation
-- [ ] One change: Map validation to one readable sentence. Never dump Zod JSON in the default view (item 8). Technical detail only behind an explicit, non-overlapping disclosure if needed for debug builds.
-- [ ] Result you see: Empty note → “Add some text before you schedule.” No JSON.
-- [ ] Verification
-  - [ ] Unit: error mapper tests
-  - [ ] Live: Sign & schedule with empty content; pass if only human copy shows and layout does not overlap
-  - [ ] Perf: n/a
+- [x] Depends on: R2 (can land parallel with R3)
+- [x] Files: error/toast mapping, compose submit error UI, API error boundary presentation
+- [x] One change: Map validation to one readable sentence. Never dump Zod JSON in the default view (item 8). Technical detail only behind an explicit, non-overlapping disclosure if needed for debug builds.
+- [x] Result you see: Empty note → “Add some text before you schedule.” No JSON.
+- [x] Verification
+  - [x] Unit: error mapper tests
+  - [x] Live: Sign & schedule with empty content; pass if only human copy shows and layout does not overlap
+  - [x] Perf: n/a
+- Evidence, 2026-12-15, production UI at `http://127.0.0.1:4204`, profile Desk, tour storage marked done. Desktop 1280×800 and phone 390×800. Sign & schedule on an empty note showed "Add some text before you schedule." The page text contained no `too_small` and no Technical detail. The note was `aria-invalid` and described by that sentence. The When control stayed `date-ctrl`. Overlap with Sign & schedule was 0, and overlap with When was 0. Horizontal overflow was 0. Typing "Hello" cleared the sentence and `aria-invalid`. `vitest run test/human-error.test.ts` passed, 6 tests.
 - **Review-gated:** yes (copy)
 
 ---

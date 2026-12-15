@@ -372,6 +372,20 @@ kbd {
   font-size: var(--text-body-sm);
   line-height: var(--text-body-sm--line-height);
   font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.error-detail {
+  margin-top: 6px;
+  max-width: 100%;
+}
+.error-detail summary {
+  cursor: pointer;
+}
+.error-detail p {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .check {
