@@ -45,7 +45,7 @@ function columnUnder(event: { clientX: number; clientY: number }): BoardColumnId
   return null;
 }
 
-export function Board({ profile }: { profile: Profile }) {
+export function Board({ profile, onCompose }: { profile: Profile; onCompose: (id: string) => void }) {
   const queryClient = useQueryClient();
   const ideaId = useId();
   const hintId = useId();
@@ -363,6 +363,7 @@ export function Board({ profile }: { profile: Profile }) {
                       const label = cardLabel(item);
                       const stamp = item.fireAt[0];
                       const canDrag = boardTargets(column.id).length > 0;
+                      const canEdit = column.id === "rough" || column.id === "writing";
                       const dragging = dragId === item.id;
                       return (
                         <li key={item.id}>
@@ -398,19 +399,33 @@ export function Board({ profile }: { profile: Profile }) {
                               {typeof stamp === "number" && stamp > 0 ? <time>{formatQueueWhen(stamp)}</time> : null}
                             </header>
                             <p>{label}</p>
-                            {canDrag ? (
+                            {canDrag || canEdit ? (
                               <footer>
-                                <Button
-                                  type="button"
-                                  variant="outline"
-                                  size="sm"
-                                  data-testid="move-ready"
-                                  disabled={pending.includes(item.id)}
-                                  aria-label={`Move ${label} to Ready`}
-                                  onClick={() => void approve(item.id)}
-                                >
-                                  Move to Ready
-                                </Button>
+                                {canEdit ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-testid="open-compose"
+                                    aria-label={`Edit ${label} in Compose`}
+                                    onClick={() => onCompose(item.id)}
+                                  >
+                                    Edit in Compose
+                                  </Button>
+                                ) : null}
+                                {canDrag ? (
+                                  <Button
+                                    type="button"
+                                    variant="outline"
+                                    size="sm"
+                                    data-testid="move-ready"
+                                    disabled={pending.includes(item.id)}
+                                    aria-label={`Move ${label} to Ready`}
+                                    onClick={() => void approve(item.id)}
+                                  >
+                                    Move to Ready
+                                  </Button>
+                                ) : null}
                               </footer>
                             ) : null}
                           </article>

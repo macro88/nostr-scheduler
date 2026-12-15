@@ -62,6 +62,7 @@ export function App() {
   });
   const [profileId, setProfileId] = useState("");
   const [view, setView] = useState<View>("compose");
+  const [openDraftId, setOpenDraftId] = useState<string | null>(null);
   const [shortcuts, setShortcuts] = useState(() => readShortcutsEnabled(typeof localStorage === "undefined" ? null : localStorage));
   const [menuOpen, setMenuOpen] = useState(false);
   const [manage, setManage] = useState(false);
@@ -99,6 +100,12 @@ export function App() {
     setManage(false);
     setView(name);
   }, []);
+  const openDraft = useCallback((id: string) => {
+    setManage(false);
+    setOpenDraftId(id);
+    setView("compose");
+  }, []);
+  const clearOpenDraft = useCallback(() => setOpenDraftId(null), []);
   const dispatchTour = useCallback((command: TourCommand) => {
     if (command === "start" || command === "skip") setMenuOpen(false);
     setTour((current) => reduceTour(current, command, TOUR_STEPS));
@@ -108,6 +115,10 @@ export function App() {
   useEffect(() => {
     if (!profileId && profiles.data?.[0]) setProfileId(profiles.data[0].id);
   }, [profileId, profiles.data]);
+
+  useEffect(() => {
+    setOpenDraftId(null);
+  }, [selected?.id]);
 
   useEffect(() => {
     if (firstView.current) {
@@ -525,12 +536,14 @@ export function App() {
               active={!repair && !manage && view === "compose"}
               headingId={!repair && !manage && view === "compose" ? "section-title" : undefined}
               tourStep={tourStep?.id}
+              openDraftId={openDraftId}
+              onDraftOpened={clearOpenDraft}
               onRepair={() => setRepair(true)}
               onViewQueue={() => setView("calendar")}
             />
           </div>
         ) : null}
-        {selected && !manage && !repair && view === "board" ? <Board profile={selected} /> : null}
+        {selected && !manage && !repair && view === "board" ? <Board profile={selected} onCompose={openDraft} /> : null}
         {selected && !manage && !repair && view === "calendar" ? (
           <Calendar profileId={selected.id} canSend={(selected.relays ?? []).some((item) => item.publish)} />
         ) : null}

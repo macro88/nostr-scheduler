@@ -80,6 +80,9 @@ test("moving a writing note to Ready approves it and does not publish", async ({
   await expect(page.getByTestId("column-posted")).toHaveCount(0);
   await expect(page.getByTestId("column-rough").getByTestId("move-ready")).toHaveCount(0);
   await expect(page.getByTestId("column-rough").getByTestId("board-drag")).toHaveCount(0);
+  await page.getByTestId("column-rough").getByTestId("open-compose").click();
+  await expect(page.getByTestId("note-text")).toHaveValue(rough);
+  await page.getByTestId("nav-board").click();
   const labels = await page.getByTestId("board").getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? node.textContent ?? ""));
   expect(labels.join("\n")).not.toMatch(/\b(discard|publish|sign note)\b/i);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);

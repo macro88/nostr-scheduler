@@ -136,6 +136,8 @@ export function Composer({
   headingId,
   active = true,
   tourStep,
+  openDraftId = null,
+  onDraftOpened,
 }: {
   profile: Profile;
   onRepair?: () => void;
@@ -143,6 +145,8 @@ export function Composer({
   headingId?: string;
   active?: boolean;
   tourStep?: string;
+  openDraftId?: string | null;
+  onDraftOpened?: () => void;
 }) {
   const queryClient = useQueryClient();
   const editor = useRef<HTMLTextAreaElement>(null);
@@ -166,6 +170,7 @@ export function Composer({
   const [media, setMedia] = useState<MediaRef[]>([]);
   const scheduling = useRef(false);
   const draftsMarked = useRef(false);
+  const appliedOpenDraft = useRef<string | null>(null);
   const revision = useRef(0);
   const noteNow = useRef(note);
   const whenNow = useRef(when);
@@ -455,6 +460,19 @@ export function Composer({
     }
     window.setTimeout(() => editor.current?.focus(), 0);
   }
+
+  useEffect(() => {
+    if (!openDraftId) {
+      appliedOpenDraft.current = null;
+      return;
+    }
+    if (appliedOpenDraft.current === openDraftId) return;
+    const row = drafts.find((item) => item.id === openDraftId);
+    if (!row) return;
+    appliedOpenDraft.current = openDraftId;
+    loadDraft(row);
+    onDraftOpened?.();
+  }, [openDraftId, drafts, onDraftOpened]);
 
   function addPartBelow() {
     revision.current += 1;
