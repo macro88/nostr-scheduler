@@ -153,14 +153,15 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ## R7 — Queue / plan calm
 
-- [ ] Depends on: R1; prefers R2
-- [ ] Files: Queue screen + plan CSS
-- [ ] One change: Keep open-day calm (dashed slots, no hour lattice status soup). Align chrome with new shell so Queue does not feel like a different app.
-- [ ] Result you see: Queue matches Compose craft level.
-- [ ] Verification
-  - [ ] Unit: queue fixtures if any
-  - [ ] Live: open Queue empty; pass if only calm empty slots + drafts rail, no Publish-due/relay soup on the board
-  - [ ] Perf: n/a
+- [x] Depends on: R1; prefers R2
+- [x] Files: `web/src/screens/Calendar.tsx`, `web/src/theme/queue.css`
+- [x] One change: Keep open-day calm (dashed slots, no hour lattice status soup). Align chrome with new shell so Queue does not feel like a different app.
+- [x] Result you see: Queue matches Compose craft level.
+- [x] Verification
+  - [x] Unit: queue fixtures if any
+  - [x] Live: open Queue empty; pass if only calm empty slots + drafts rail, no Publish-due/relay soup on the board
+  - [x] Perf: n/a
+- Evidence, 2026-12-15, production UI at `http://127.0.0.1:4391`, profile Desk, tour storage marked done, empty queue. Desktop 1280×800. The Queue section background is transparent, padding 0, shadow none, on page `rgb(245, 242, 247)`. The week title is "Week of 14 December" at 22px weight 700. Week is a black pill, `rgb(17, 17, 17)`, white text, and keyboard focus draws a 2px outline. The board has 14 dashed slots and the only times are 12:00 and 17:00. Hour labels are 0, hour gutters are 0, lane background images are none, and status marks on the week board are 0. The page text has no Publish due and no "Nothing can be sent". The empty-queue line is 1×1. The drafts rail is 240px wide with a hairline, and it reads Drafts, No saved drafts, Upcoming, No notes this week. Phone 390×800. Previous, Today, Next, Week, Day, and the zone sit inside the viewport. Previous is 44px tall. No dashed slot is cut off at the left of the scroller, and page overflow is 0. Tuesday starts flush. The drafts rail is below the board. `vitest run test/schedule-copy.test.ts test/parse-when.test.ts` passed, 12 tests. Day view keeps hour labels and drops the ruled lattice. The now label uses the page background.
 - **Review-gated:** yes
 
 ---

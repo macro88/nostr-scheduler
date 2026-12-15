@@ -12,6 +12,7 @@ import { InlineError, LoadingBlock } from "../states";
 import { notifyError, notifySuccess, notifyUndo } from "../toasts";
 import { useHourHint } from "../hour-hint";
 import { WhenField } from "../WhenField";
+import "../theme/queue.css";
 
 const weekOpen = 7;
 const weekClose = 23;
@@ -177,17 +178,14 @@ export function Calendar({ profileId }: { profileId: string; canSend?: boolean }
   return (
     <section data-testid="calendar" aria-label="Queue">
       <div className="page-head compact queue-plan-head">
-        <div className="title-row">
-          <h1 id="section-title" tabIndex={-1}>
+        <div className="queue-identity">
+          <h1 id="section-title" className="queue-title" tabIndex={-1}>
             Queue
           </h1>
-          <p className="page-kicker">{mode === "week" ? weekLabel : dayLabel}</p>
+          <p className="queue-range">{mode === "week" ? weekLabel : dayLabel}</p>
         </div>
         <div className="toolbar queue-plan-toolbar">
-          <Button type="button" variant="outline" size="sm" data-testid="prev" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - (mode === "week" ? 7 : 1)))}>
-            Previous
-          </Button>
-          <div className="seg" role="group" aria-label="View">
+          <div className="queue-view" role="group" aria-label="View">
             <button type="button" aria-pressed={mode === "week"} data-testid="view-week" onClick={() => { setMode("week"); setCursor(startOfWeek(cursor)); }}>
               Week
             </button>
@@ -195,12 +193,17 @@ export function Calendar({ profileId }: { profileId: string; canSend?: boolean }
               Day
             </button>
           </div>
-          <Button type="button" variant="outline" size="sm" data-testid="next" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + (mode === "week" ? 7 : 1)))}>
-            Next
-          </Button>
-          <Button type="button" variant="outline" size="sm" data-testid="queue-today" onClick={goToday}>
-            Today
-          </Button>
+          <div className="queue-move" role="group" aria-label="Change the range">
+            <button type="button" data-testid="prev" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - (mode === "week" ? 7 : 1)))}>
+              Previous
+            </button>
+            <button type="button" data-testid="queue-today" onClick={goToday}>
+              Today
+            </button>
+            <button type="button" data-testid="next" onClick={() => setCursor(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + (mode === "week" ? 7 : 1)))}>
+              Next
+            </button>
+          </div>
           <span className="queue-zone" data-testid="queue-zone">
             {zone}
           </span>
