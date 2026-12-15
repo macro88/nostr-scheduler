@@ -13,6 +13,7 @@ import type {
   SignedEvent,
   SignedWork,
   Suggestion,
+  SuggestionDraft,
   WorkItem,
 } from "./types.ts";
 
@@ -28,7 +29,7 @@ export function scheduleManual(item: ManualDraft, at: UnixSeconds): Approved {
   };
 }
 
-export function approve(item: Suggestion, at: UnixSeconds): Approved {
+export function approve(item: Suggestion | SuggestionDraft, at: UnixSeconds): Approved {
   return {
     status: "approved",
     origin: "suggestion",
@@ -38,6 +39,19 @@ export function approve(item: Suggestion, at: UnixSeconds): Approved {
     draft: item.draft,
     createdAt: item.createdAt,
     approvedAt: at,
+  };
+}
+
+export function acceptSuggestion(item: Suggestion): SuggestionDraft {
+  return {
+    status: "draft",
+    origin: "suggestion",
+    id: item.id,
+    profileId: item.profileId,
+    suggesterId: item.suggesterId,
+    draft: item.draft,
+    createdAt: item.createdAt,
+    rationale: item.rationale,
   };
 }
 
@@ -154,6 +168,7 @@ export function discard(
 }
 
 export type WorkCommand =
+  | { readonly type: "accept" }
   | { readonly type: "approve" }
   | { readonly type: "reject"; readonly reason: string }
   | { readonly type: "edit"; readonly draft: Draft }
@@ -167,10 +182,15 @@ export type WorkCommand =
 export function applyCommand(item: WorkItem, command: WorkCommand, at: UnixSeconds): WorkItem {
   switch (item.status) {
     case "draft":
+      if (command.type === "accept") {
+        if (item.origin === "suggestion") return item;
+        break;
+      }
       if (command.type === "edit") return { ...item, draft: command.draft };
-      if (command.type === "approve") return scheduleManual(item, at);
+      if (command.type === "approve") return item.origin === "suggestion" ? approve(item, at) : scheduleManual(item, at);
       break;
     case "suggestion":
+      if (command.type === "accept") return acceptSuggestion(item);
       if (command.type === "approve") return approve(item, at);
       if (command.type === "reject") return reject(item, { at, reason: command.reason });
       if (command.type === "edit") return editSuggestion(item, command.draft);

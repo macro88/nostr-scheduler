@@ -72,7 +72,7 @@ describe("boardMove", () => {
 describe("board lanes", () => {
   test("each lane says what belongs there", () => {
     expect(BOARD_COLUMNS.map((column) => [column.id, column.label, column.empty])).toEqual([
-      ["rough", "Rough ideas", "Short ideas from bots and people. A line is enough."],
+      ["rough", "Rough ideas", "Bot and inbox ideas land here once you accept them."],
       ["writing", "Writing", "Drafts in progress. Drag one to Ready when it can be scheduled."],
       ["ready", "Ready", "Approved notes, waiting to be signed."],
     ]);

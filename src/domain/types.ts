@@ -180,6 +180,17 @@ export type ManualDraft = {
   readonly createdAt: UnixSeconds;
 };
 
+export type SuggestionDraft = {
+  readonly status: "draft";
+  readonly origin: "suggestion";
+  readonly id: SuggestionId;
+  readonly profileId: ProfileId;
+  readonly suggesterId: SuggesterId;
+  readonly draft: Draft;
+  readonly createdAt: UnixSeconds;
+  readonly rationale: string;
+};
+
 export type Suggestion = {
   readonly status: "suggestion";
   readonly origin: "suggestion";
@@ -281,6 +292,7 @@ export type Discarded = {
 
 export type WorkItem =
   | ManualDraft
+  | SuggestionDraft
   | Suggestion
   | Approved
   | SignedWork

@@ -45,12 +45,25 @@ export function parseWorkItem(value: unknown): WorkItem {
   const profile = profileId(String(value.profileId));
   const base = { id, profileId: profile };
   if (value.status === "draft") {
+    const draft = parseDraft(value.draft);
+    const createdAt = unixSeconds(Number(value.createdAt));
+    if (value.origin === "suggestion") {
+      return {
+        ...base,
+        status: "draft",
+        origin: "suggestion",
+        suggesterId: suggesterId(String(value.suggesterId)),
+        draft,
+        createdAt,
+        rationale: String(value.rationale ?? ""),
+      };
+    }
     return {
       ...base,
       status: "draft",
       origin: "manual",
-      draft: parseDraft(value.draft),
-      createdAt: unixSeconds(Number(value.createdAt)),
+      draft,
+      createdAt,
     };
   }
   if (value.status === "suggestion" || value.status === "approved") {

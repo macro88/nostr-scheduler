@@ -3,6 +3,7 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { Button, EmptyState, Input } from "@macro88/ui";
 import { groupSuggestions, selectBriefs, type BriefView } from "../../../src/domain/pack.js";
 import { api, type Item, type Profile } from "../api";
+import { boardColumn } from "../board";
 import { plainError } from "../errors";
 import { formatWhen } from "../format";
 import { singleKeyActive } from "../keys";
@@ -79,14 +80,6 @@ export function Inbox({ profile, shortcuts, onCompose }: { profile: Profile; sho
     },
     onError: (error) => notifyError(plainError(error).message),
   });
-  const approve = useMutation({
-    mutationFn: (id: string) => api(`/api/items/${id}/approve`, { method: "POST", body: "{}" }),
-    onSuccess: () => {
-      notifySuccess("Approved.");
-      void refresh();
-    },
-    onError: (error) => notifyError(plainError(error).message),
-  });
   const focusNext = (removedIndex: number) => {
     const next = removedIndex < suggestions.length - 1 ? removedIndex : Math.max(0, suggestions.length - 2);
     setIndex(next);
@@ -130,14 +123,14 @@ export function Inbox({ profile, shortcuts, onCompose }: { profile: Profile; sho
       );
     });
   };
-  const approveRow = (item: Item, source: "keyboard" | "pointer") => {
+  const acceptRow = (item: Item, source: "keyboard" | "pointer") => {
     const removed = suggestions.findIndex((entry) => entry.id === item.id);
     hideRow(item, source, () => {
       setHidden((current) => [...current, item.id]);
       focusNext(removed);
-      void api(`/api/items/${item.id}/approve`, { method: "POST", body: "{}" })
+      void api(`/api/items/${item.id}/accept`, { method: "POST", body: "{}" })
         .then(() => {
-          notifySuccess("Approved.");
+          notifySuccess(boardNotice(item));
           void refresh();
         })
         .catch((error) => {
@@ -164,7 +157,7 @@ export function Inbox({ profile, shortcuts, onCompose }: { profile: Profile; sho
         setIndex((value) => Math.max(0, value - 1));
       }
       if (event.key === "e" || event.key === "E") setEditing(true);
-      if ((event.key === "a" || event.key === "A") && selected) approveRow(selected, "keyboard");
+      if ((event.key === "a" || event.key === "A") && selected) acceptRow(selected, "keyboard");
       if ((event.key === "r" || event.key === "R") && selected) {
         setRejecting(true);
         window.setTimeout(() => document.querySelector<HTMLInputElement>("[data-testid='reject-reason']")?.focus(), 0);
@@ -172,7 +165,7 @@ export function Inbox({ profile, shortcuts, onCompose }: { profile: Profile; sho
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [approve, selected, shortcuts, suggestions.length]);
+  }, [selected, shortcuts, suggestions.length]);
 
   return (
     <>
@@ -188,7 +181,7 @@ export function Inbox({ profile, shortcuts, onCompose }: { profile: Profile; sho
             <kbd>J</kbd> <kbd>K</kbd> move
           </span>
           <span className="kbd-group">
-            <kbd>A</kbd> approve
+            <kbd>A</kbd> board
           </span>
           <span className="kbd-group">
             <kbd>E</kbd> edit
@@ -277,8 +270,8 @@ export function Inbox({ profile, shortcuts, onCompose }: { profile: Profile; sho
                   <p className="rationale">{selected.rationale.startsWith("Suggested because") ? selected.rationale : `Suggested because ${selected.rationale}`}</p>
                 ) : null}
                 <div className="actions">
-                  <Button type="button" variant="primary" data-testid="approve" onClick={() => approveRow(selected, "pointer")} disabled={approve.isPending}>
-                    Approve
+                  <Button type="button" variant="primary" data-testid="approve" onClick={() => acceptRow(selected, "pointer")}>
+                    Add to board
                   </Button>
                   {editing ? (
                     <Button type="button" variant="outline" data-testid="save-edit" onClick={() => edit.mutate()} disabled={edit.isPending}>
@@ -311,16 +304,21 @@ export function Inbox({ profile, shortcuts, onCompose }: { profile: Profile; sho
                     </Button>
                   )}
                 </div>
-                {edit.error || approve.error ? <InlineError error={edit.error ?? approve.error} /> : null}
+                {edit.error ? <InlineError error={edit.error} /> : null}
               </>
             ) : (
-              <p className="support">When a suggestion arrives, it opens here with the note, its time, and a way to approve it.</p>
+              <p className="support">When a suggestion arrives, it opens here with the note, its time, and a way to put it on the board.</p>
             )}
           </section>
         </div>
       ) : null}
     </>
   );
+}
+
+function boardNotice(item: Item): string {
+  const lane = boardColumn({ status: "draft", draft: item.draft });
+  return lane === "writing" ? "Added to Writing." : "Added to Rough ideas.";
 }
 
 function linkHost(url: string): string {

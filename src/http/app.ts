@@ -812,7 +812,7 @@ export function createApp(options: AppOptions) {
     const draft = parseDraft(body.draft);
     if (body.id) {
       const current = store.get(suggestionId(body.id));
-      if (current.profileId !== owner.id || current.status !== "draft" || current.origin !== "manual") {
+      if (current.profileId !== owner.id || current.status !== "draft") {
         throw new InputError("id", "That note is not a saved draft.");
       }
       const next = store.transition(current.id, { type: "edit", draft }, now(), owner);
@@ -840,6 +840,12 @@ export function createApp(options: AppOptions) {
     const current = store.get(suggestionId(c.req.param("id")));
     const owner = profile(current.profileId);
     const next = store.transition(current.id, { type: "edit", draft: parseDraft(body.draft) }, now(), owner);
+    notify();
+    return c.json(itemView(next));
+  });
+  app.post("/api/items/:id/accept", (c) => {
+    const current = store.get(suggestionId(c.req.param("id")));
+    const next = store.transition(current.id, { type: "accept" }, now(), profile(current.profileId));
     notify();
     return c.json(itemView(next));
   });

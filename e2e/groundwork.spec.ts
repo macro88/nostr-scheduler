@@ -161,7 +161,7 @@ test("keyboard approve, reject with undo, and schedule", async ({ page }) => {
   await goToSection(page, "inbox");
   await page.getByTestId("suggestion").focus();
   await page.keyboard.press("a");
-  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Approved" })).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Added to Rough ideas" })).toBeVisible();
 
   await post(page, "/api/suggestions", {
     profileId: "demo",
@@ -260,7 +260,7 @@ test("single-key shortcuts turn off and stay out of text fields", async ({ page 
   await goToSection(page, "inbox");
   await page.getByTestId("suggestion").focus();
   await page.keyboard.press("a");
-  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Approved" })).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Added to Rough ideas" })).toBeVisible();
   await relay.stop();
 });
 

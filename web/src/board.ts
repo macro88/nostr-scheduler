@@ -1,7 +1,7 @@
 export const ROUGH_BODY_LIMIT = 40;
 
 export const BOARD_COLUMNS = [
-  { id: "rough", label: "Rough ideas", empty: "Short ideas from bots and people. A line is enough." },
+  { id: "rough", label: "Rough ideas", empty: "Bot and inbox ideas land here once you accept them." },
   { id: "writing", label: "Writing", empty: "Drafts in progress. Drag one to Ready when it can be scheduled." },
   { id: "ready", label: "Ready", empty: "Approved notes, waiting to be signed." },
 ] as const;

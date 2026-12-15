@@ -113,7 +113,7 @@ test("shows a morning pack and leaves briefs unqueued", async ({ page }) => {
 
   const selected = (await page.locator(".detail-note").textContent()) ?? "";
   await page.getByTestId("approve").click();
-  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Approved" })).toBeVisible();
+  await expect(page.locator("[data-sonner-toast]").filter({ hasText: "Added to Rough ideas" })).toBeVisible();
   await expect(page.getByTestId("suggestion").filter({ hasText: selected })).toHaveCount(0);
   await expect(page.getByTestId("suggestion")).toHaveCount(4);
   await expect(page.getByTestId("brief")).toHaveCount(5);
@@ -123,7 +123,8 @@ test("shows a morning pack and leaves briefs unqueued", async ({ page }) => {
     const listed = (await fetch("/api/research?profileId=demo").then((response) => response.json())) as { kind: string; title?: string }[];
     return { items, listed };
   });
-  expect(after.items.filter((item) => item.status === "approved")).toHaveLength(1);
+  expect(after.items.find((item) => item.preview === selected.trim())?.status).toBe("draft");
+  expect(after.items.some((item) => item.status === "approved")).toBe(false);
   expect(after.items.some((item) => item.status === "queued" || item.status === "signed" || item.status === "sent")).toBe(false);
   expect(JSON.stringify(after.items)).not.toContain("is research, not a draft");
   expect(after.listed.filter((item) => item.kind === "brief").map((item) => item.title).sort()).toEqual([

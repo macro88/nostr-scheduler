@@ -261,4 +261,53 @@ describe("local api", () => {
     expect(rows).toEqual([expect.objectContaining({ status: "queued", fireAt: [clock + 3600] })]);
     close();
   });
+
+  test("accepting a suggestion stores a draft the board can place", async () => {
+    const dir = tempDir();
+    const signer = createMockSigner();
+    writeProfile(dir, signer, "ws://127.0.0.1:9");
+    const clock = 1_700_000_000;
+    const { app, close } = createApp({ dataDir: dir, now: () => unixSeconds(clock) });
+    const api = await authed(app);
+    const suggested = await api.post("/api/suggestions", {
+      profileId: "demo",
+      rationale: "because",
+      draft: { type: "note", content: "Sketch", proposedFireAt: clock + 3600 },
+    });
+    const suggestion = (await suggested.json()) as { id: string };
+    expect(suggested.status, JSON.stringify(suggestion)).toBe(200);
+    const accepted = await api.post(`/api/items/${suggestion.id}/accept`, {});
+    const draft = (await accepted.json()) as { id: string; status: string; origin: string; preview: string };
+    expect(accepted.status, JSON.stringify(draft)).toBe(200);
+    expect(draft).toMatchObject({ id: suggestion.id, status: "draft", origin: "suggestion", preview: "Sketch" });
+    const again = await api.post(`/api/items/${suggestion.id}/accept`, {});
+    expect(again.status).toBe(200);
+    expect(await again.json()).toMatchObject({ id: suggestion.id, status: "draft", preview: "Sketch" });
+
+    const manual = await api.post("/api/drafts", {
+      profileId: "demo",
+      draft: { type: "note", content: "Held note", proposedFireAt: clock + 3600 },
+    });
+    const manualBody = (await manual.json()) as { id: string };
+    const refused = await api.post(`/api/items/${manualBody.id}/accept`, {});
+    expect(refused.status).toBe(400);
+
+    const edited = await api.post("/api/drafts", {
+      profileId: "demo",
+      id: suggestion.id,
+      draft: { type: "note", content: "A writing note that is long enough to leave rough.", proposedFireAt: clock + 3600 },
+    });
+    const editedBody = (await edited.json()) as { status: string; origin: string; preview: string };
+    expect(edited.status, JSON.stringify(editedBody)).toBe(200);
+    expect(editedBody).toMatchObject({
+      status: "draft",
+      origin: "suggestion",
+      preview: "A writing note that is long enough to leave rough.",
+    });
+    const approved = await api.post(`/api/items/${suggestion.id}/approve`, {});
+    const ready = (await approved.json()) as { status: string; origin: string; preview: string };
+    expect(approved.status, JSON.stringify(ready)).toBe(200);
+    expect(ready).toMatchObject({ status: "approved", origin: "suggestion", preview: editedBody.preview });
+    close();
+  });
 });
