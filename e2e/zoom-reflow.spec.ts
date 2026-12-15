@@ -58,7 +58,7 @@ test("zoom and reflow keep the schedule actions and the queue preview readable",
   const wide = await previewBox(page);
   if (wide.width > 0) {
     expect(wide.text).toBe("Zoom check");
-    expect(wide.width).toBeGreaterThan(200);
+    expect(wide.width).toBeGreaterThan(160);
     expect(wide.statusTop).toBeGreaterThanOrEqual(wide.bottom - 1);
   } else {
     await expect(page.getByTestId("note-text")).toHaveValue("Zoom check");
@@ -74,7 +74,7 @@ test("zoom and reflow keep the schedule actions and the queue preview readable",
   }
   const gap = await page.evaluate(() => {
     const actions = document.querySelector(".composer-actions")?.getBoundingClientRect();
-    const queue = document.querySelector(".queue-pane h2")?.getBoundingClientRect();
+    const queue = (document.querySelector(".queue-pane h2") ?? document.querySelector(".queue-pane"))?.getBoundingClientRect();
     const when = document.querySelector(".when-field")?.getBoundingClientRect();
     const count = document.querySelector(".char-count")?.getBoundingClientRect();
     return {

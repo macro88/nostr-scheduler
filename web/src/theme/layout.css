@@ -4032,10 +4032,9 @@ html:not([data-tour="open"]) .compose-live.split {
   align-items: stretch;
   align-content: stretch;
   display: grid;
-  grid-template-columns: 180px 720px minmax(240px, 1fr);
+  grid-template-columns: minmax(168px, 200px) minmax(0, 1fr) minmax(260px, 320px);
   grid-template-areas: "drafts write preview";
   column-gap: 20px;
-  justify-content: start;
 }
 html:not([data-tour="open"]) .compose-live > .compose-drafts {
   grid-area: drafts;
@@ -4131,14 +4130,13 @@ html:not([data-tour="open"]) .compose-live .write-pane {
   height: auto;
   min-height: 0;
   min-width: 0;
-  max-width: none;
-  overflow: hidden;
+  overflow: visible;
   background: transparent;
   box-shadow: none;
   border-radius: 0;
   padding-inline: 0;
-  width: 720px;
-  max-width: 720px;
+  width: auto;
+  max-width: none;
 }
 html:not([data-tour="open"]) .compose-live .write-pane h1 {
   width: fit-content;
@@ -4176,7 +4174,7 @@ html:not([data-tour="open"]) .compose-live .compose-side.queue-pane {
   max-width: none;
   min-height: 0;
   height: auto;
-  overflow: hidden;
+  overflow: auto;
   overscroll-behavior: contain;
   padding: 12px 8px 16px 0;
   background: transparent;
@@ -4193,7 +4191,7 @@ html:not([data-tour="open"]) .compose-live .compose-side > .compose-preview.mobi
   max-height: none;
   margin: 0;
   padding: 0;
-  overflow: hidden;
+  overflow: visible;
   border: 0;
   background: transparent;
 }
@@ -4201,7 +4199,7 @@ html:not([data-tour="open"]) .compose-live .compose-side > .compose-preview .mob
   flex: 1 1 auto;
   min-height: 0;
   justify-content: center;
-  align-items: stretch;
+  align-items: center;
 }
 html:not([data-tour="open"]) .compose-live .compose-side > .compose-preview .mobile-preview-phone {
   width: min(100%, 280px);
@@ -4216,13 +4214,15 @@ html:not([data-tour="open"]) .compose-live .compose-fields {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
-  max-width: 720px;
+  max-width: none;
 }
 html:not([data-tour="open"]) .compose-live #compose-note {
   flex: 1 1 auto;
   min-height: 320px;
   height: auto;
   max-height: none;
+  width: 100%;
+  max-width: none;
   border: 0;
   background: transparent;
   box-shadow: none;
@@ -4235,9 +4235,15 @@ html:not([data-tour="open"]) .compose-live .composer-foot {
   align-items: safe center;
   gap: 8px 16px;
   flex: 0 0 auto;
-  margin-top: 0;
-  padding-top: 8px;
+  max-width: none;
+  margin-top: auto;
+  padding-top: 10px;
+  padding-bottom: 8px;
   border-top: 1px solid var(--color-border);
+  background: var(--color-surface);
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
 }
 html:not([data-tour="open"]) .compose-live .composer-meta {
   flex: 1 1 auto;
@@ -4246,7 +4252,22 @@ html:not([data-tour="open"]) .compose-live .composer-meta {
 html:not([data-tour="open"]) .compose-live .composer-actions {
   margin-top: 0;
 }
-html:not([data-tour="open"]) .compose-live .composer-meta > .meta-pair > .meta-name,
+html:not([data-tour="open"]) .compose-live .composer-meta > .meta-pair {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
+html:not([data-tour="open"]) .compose-live .composer-meta > .meta-pair > .meta-name {
+  position: static;
+  width: auto;
+  height: auto;
+  margin: 0;
+  overflow: visible;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 650;
+  color: var(--color-muted);
+}
 html:not([data-tour="open"]) .compose-live .when-field > .meta-name {
   position: absolute;
   width: 1px;
@@ -4299,14 +4320,6 @@ html:not([data-tour="open"]) .compose-live .compose-side.queue-pane h2 {
   letter-spacing: 0.01em;
   color: var(--color-muted);
 }
-@container compose-stage (inline-size >= 840px) {
-  html:not([data-tour="open"]) .compose-live .compose-fields {
-    flex: 0 0 720px;
-    width: 720px;
-    max-width: 720px;
-    align-self: stretch;
-  }
-}
 @media (max-width: 1040px) {
   html:not([data-tour="open"]) #root:has(> main > div:not([hidden]) .compose-live) {
     height: auto;
@@ -4357,10 +4370,15 @@ html:not([data-tour="open"]) .compose-live .compose-side.queue-pane h2 {
   html:not([data-tour="open"]) .compose-live #compose-note {
     border: 1px solid CanvasText;
   }
+  html:not([data-tour="open"]) .compose-live .date-ctrl {
+    background: ButtonText;
+    color: ButtonFace;
+    forced-color-adjust: none;
+  }
 }
 
-/* Compose focus: one header row, a borderless note, Sign & schedule as the only filled action.
-   The caret is the note's focus indicator. The section list is a popover, not a second bar. */
+/* Compose desk. The note fills the middle column. Drafts and the phone preview keep their own tracks.
+   When is a filled control. The action row stays on the desk. The caret is the note's focus indicator. */
 nav.section-nav[popover]:not(:popover-open) {
   display: none;
 }
@@ -4399,10 +4417,12 @@ nav.section-nav[popover]:popover-open {
   from { opacity: 0; }
 }
 
-html:not([data-tour="open"]) .compose-live textarea.editor:focus,
+html:not([data-tour="open"]) .compose-live textarea.editor:focus {
+  caret-color: var(--color-text);
+}
 html:not([data-tour="open"]) .compose-live textarea.editor:focus-visible {
-  outline: none;
-  outline-offset: 0;
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
   caret-color: var(--color-text);
 }
 html:not([data-tour="open"]) .compose-live textarea.editor[aria-invalid="true"]:focus-visible {
@@ -4410,13 +4430,31 @@ html:not([data-tour="open"]) .compose-live textarea.editor[aria-invalid="true"]:
   outline-offset: var(--focus-offset);
 }
 html:not([data-tour="open"]) .compose-live .date-ctrl {
-  box-shadow: none;
-  background: transparent;
-  padding-inline: 0;
-  color: var(--color-muted);
+  box-shadow: 0 1px 0 color-mix(in srgb, black 25%, transparent);
+  background: var(--color-text);
+  color: var(--color-surface);
+  padding: 8px 14px;
+  border-radius: var(--radius-control);
+  font-weight: 650;
+  gap: 8px;
 }
 html:not([data-tour="open"]) .compose-live .date-ctrl svg {
-  display: none;
+  display: block;
+  flex: 0 0 auto;
+}
+@media (hover: hover) {
+  html:not([data-tour="open"]) .compose-live .date-ctrl:hover {
+    background: color-mix(in srgb, var(--color-text) 88%, var(--color-accent));
+    box-shadow: 0 2px 0 color-mix(in srgb, black 28%, transparent);
+  }
+}
+html:not([data-tour="open"]) .compose-live .date-ctrl:active {
+  background: color-mix(in srgb, var(--color-text) 76%, var(--color-accent));
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-tour="open"]) .compose-live .date-ctrl {
+    transition: background-color 150ms ease-out, box-shadow 150ms ease-out;
+  }
 }
 html:not([data-tour="open"]) .compose-live .schedule-zone {
   color: var(--color-muted);
@@ -4437,18 +4475,6 @@ html:not([data-tour="open"]) .compose-live .composer-actions .button-ghost:not(:
   color: var(--color-text);
   box-shadow: none;
 }
-html:not([data-tour="open"]) .compose-live .field-note {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-  white-space: nowrap;
-  border: 0;
-}
-
 @media (min-width: 1041px) {
   html:not([data-tour="open"]) #root:has(> main > div:not([hidden]) .compose-live) header {
     min-height: 48px;
@@ -4477,14 +4503,6 @@ html:not([data-tour="open"]) .compose-live .field-note {
     white-space: nowrap;
     border: 0;
   }
-  html:not([data-tour="open"]) .compose-live .write-pane .tabs {
-    position: fixed;
-    top: 2px;
-    left: 50%;
-    z-index: 4;
-    margin: 0;
-    transform: translateX(-50%);
-  }
   html:not([data-tour="open"]) .compose-live .note-author {
     min-height: 32px;
     margin-bottom: 0;
@@ -4492,13 +4510,6 @@ html:not([data-tour="open"]) .compose-live .field-note {
   html:not([data-tour="open"]) .compose-live .note-author-mark {
     width: 32px;
     height: 32px;
-  }
-  html:not([data-tour="open"]) .compose-live .media-attach {
-    position: absolute;
-    left: 20px;
-    bottom: 8px;
-    z-index: 2;
-    margin: 0;
   }
   html:not([data-tour="open"]) .compose-live .media-attach summary {
     min-height: 44px;
@@ -4519,10 +4530,13 @@ html:not([data-tour="open"]) .compose-live .field-note {
   }
   html:not([data-tour="open"]) .compose-live .composer-foot {
     grid-template-columns: minmax(0, 1fr) auto auto;
-    border-top: 0;
-    padding-top: 0;
-    padding-left: 168px;
-    background: transparent;
+    align-items: end;
+    column-gap: 12px;
+    border-top: 1px solid var(--color-border);
+    padding-top: 10px;
+    padding-bottom: 8px;
+    padding-left: 0;
+    background: var(--color-surface);
   }
   html:not([data-tour="open"]) .compose-live .composer-actions {
     display: contents;
@@ -4534,23 +4548,12 @@ html:not([data-tour="open"]) .compose-live .field-note {
   html:not([data-tour="open"]) .compose-live .composer-actions .button-ghost {
     grid-column: 2;
     grid-row: 1;
-    align-self: center;
+    align-self: end;
   }
   html:not([data-tour="open"]) .compose-live .composer-actions .button-primary {
     grid-column: 3;
     grid-row: 1;
-    align-self: center;
-  }
-  html:not([data-tour="open"]) .compose-live .composer-foot > .field-note {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
+    align-self: end;
   }
 }
 
@@ -4561,7 +4564,7 @@ html:not([data-tour="open"]) .compose-live .thread-editor {
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
-  max-width: 720px;
+  max-width: none;
   overflow: hidden;
 }
 html:not([data-tour="open"]) .compose-live .thread-editor:not([data-count="1"]) {

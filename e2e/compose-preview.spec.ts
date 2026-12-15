@@ -92,7 +92,8 @@ test("typing updates the preview, and schedule clears it with the editor", async
     };
   });
   expect(beside).not.toBeNull();
-  expect(beside?.editorWidth).toBe(720);
+  expect(beside?.editorWidth ?? 0).toBeGreaterThan(beside?.previewW ?? 0);
+  expect(beside?.editorWidth ?? 0).toBeGreaterThan(480);
   expect(beside?.editorHeight ?? 0).toBeGreaterThanOrEqual(320);
   expect(beside?.previewW ?? 0).toBeGreaterThan(200);
   expect(beside?.previewH ?? 0).toBeGreaterThan(300);

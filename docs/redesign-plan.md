@@ -79,14 +79,15 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ## R2 — Compose craft (the product)
 
-- [ ] Depends on: R1
-- [ ] Files: `web/src/screens/Composer.tsx`, compose CSS, drafts/preview layout from piece 6 era
-- [ ] One change: Redesign Compose as the core loop. Note is primary. Drafts list and Mobile Preview coexist without crush. When control has unmistakable button affordance (item 6). No gauntlet “quiet chrome” that removes affordances.
-- [ ] Result you see: Writing feels like a modern scheduler, not a form dump.
-- [ ] Verification
-  - [ ] Unit: compose/tour e2e still green where still valid
-  - [ ] Live: Got it dismissed, type a note, open When (must look clickable), drafts select into editor, preview column present. Pass if operator would not call When “shit”
-  - [ ] Perf: typing 200 chars; fail if input latency feels blocked (subjective + optional long-task count >0 on each keystroke in CDP)
+- [x] Depends on: R1
+- [x] Files: `web/src/theme/layout.css`. Compose already had the drafts list, the note, and the phone. Compose e2e expectations moved with the desk.
+- [x] One change: Redesign Compose as the core loop. Note is primary. Drafts list and Mobile Preview coexist without crush. When control has unmistakable button affordance (item 6). No gauntlet “quiet chrome” that removes affordances.
+- [x] Result you see: Writing feels like a modern scheduler, not a form dump.
+- [x] Verification
+  - [x] Unit: compose/tour e2e still green where still valid
+  - [x] Live: Got it dismissed, type a note, open When (must look clickable), drafts select into editor, preview column present. Pass if operator would not call When “shit”
+  - [x] Perf: typing 200 chars; fail if input latency feels blocked (subjective + optional long-task count >0 on each keystroke in CDP)
+- Evidence, 2026-12-15, production UI at `http://127.0.0.1:4199`, profile Desk, 1280×800, tour storage marked done. Drafts are 200px, the note is 656×419, the preview column is 320px, and the phone is 280×609 with its bottom at 766 inside the 800px viewport. Horizontal overflow is 0. When is a 44px button, weight 650, ink fill `rgb(28, 18, 36)`, white text, calendar icon shown. Opening it paints the Schedule dialog. A typed sentence shows in the editor and in the phone. Saving "Older desk note", starting a new draft, then choosing that row restores the text in both. Two hundred input events, one per animation frame: preview length 200, median 16.7 ms, max 20.1 ms, no sample over 50 ms, no long task. The median is one frame of wait. Playwright on port 4188: writing rhythm, both compose-preview tests, both drafts-desk tests, and the zoom reflow test for schedule actions and the queue preview (6 passed). Tour and UI copy unit tests: 17 passed. Specs that still look for a Compose status chip, `time-day` inputs, or the removed queue rail were left as they were.
 - **Review-gated:** yes
 
 ---

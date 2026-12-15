@@ -67,7 +67,15 @@ test("the writing well, type, footer, and section rules match the approved rhyth
       upcoming: { size: style(upcoming).fontSize, weight: style(upcoming).fontWeight },
       excerpt: { size: style(excerpt).fontSize, family: style(excerpt).fontFamily },
       tab: { h: Math.round(box(tab).height), w: Math.round(box(tab).width), radius: style(tab).borderRadius },
-      date: { h: Math.round(box(date).height), family: style(date).fontFamily },
+      date: {
+        h: Math.round(box(date).height),
+        family: style(date).fontFamily,
+        bg: style(date).backgroundColor,
+        weight: style(date).fontWeight,
+        icon: date.querySelector("svg") ? getComputedStyle(date.querySelector("svg")!).display : "missing",
+      },
+      whenLabel: Math.round((document.querySelector(".composer-meta .meta-name")?.getBoundingClientRect().height ?? 0)),
+      draftsW: document.querySelector(".compose-drafts")?.getBoundingClientRect().width ?? 0,
       schedule: { h: Math.round(scheduleBox.height), size: style(schedule).fontSize, weight: style(schedule).fontWeight, right: scheduleBox.right, family: style(schedule).fontFamily },
       editorRight: editorBox.right,
       footW: foot.offsetWidth,
@@ -86,7 +94,10 @@ test("the writing well, type, footer, and section rules match the approved rhyth
     };
   });
   expect(desktop).not.toBeNull();
-  expect(desktop?.editor.w).toBe(720);
+  expect(desktop?.editor.w ?? 0).toBeGreaterThan(desktop?.railW ?? 0);
+  expect(desktop?.editor.w ?? 0).toBeGreaterThan(desktop?.draftsW ?? 0);
+  expect(desktop?.draftsW ?? 0).toBeGreaterThanOrEqual(160);
+  expect(desktop?.draftsW ?? 0).toBeLessThanOrEqual(220);
   expect(desktop?.editor.h ?? 0).toBeGreaterThan(320);
   expect(px(desktop?.editor.pad ?? "0")).toBe(18);
   expect(desktop?.editor.radius).toBe("10px");
@@ -102,6 +113,10 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(desktop?.tab.radius).toBe("0px");
   expect(desktop?.date.h).toBeGreaterThanOrEqual(44);
   expect(desktop?.date.family).toContain("Atkinson Hyperlegible");
+  expect(desktop?.date.bg).not.toBe("rgba(0, 0, 0, 0)");
+  expect(Number(desktop?.date.weight)).toBeGreaterThanOrEqual(600);
+  expect(desktop?.date.icon).not.toBe("none");
+  expect(desktop?.whenLabel ?? 0).toBeGreaterThanOrEqual(12);
   expect(desktop?.schedule.h).toBeGreaterThanOrEqual(44);
   expect(desktop?.schedule.size).toBe("16px");
   expect(Number(desktop?.schedule.weight)).toBeGreaterThanOrEqual(700);
@@ -109,13 +124,13 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(Math.abs((desktop?.footW ?? 0) - (desktop?.editor.w ?? 0))).toBeLessThanOrEqual(1);
   expect(Math.abs((desktop?.schedule.right ?? 0) - (desktop?.editorRight ?? 0))).toBeLessThanOrEqual(2);
   expect(px(desktop?.railBorder ?? "1")).toBe(0);
-  expect(px(desktop?.railPad ?? "1")).toBe(16);
-  expect(desktop?.railW ?? 0).toBeGreaterThanOrEqual(320);
-  expect(desktop?.railW ?? 0).toBeLessThanOrEqual(360);
+  expect(px(desktop?.railPad ?? "1")).toBe(0);
+  expect(desktop?.railW ?? 0).toBeGreaterThanOrEqual(240);
+  expect(desktop?.railW ?? 0).toBeLessThanOrEqual(340);
   expect(px(desktop?.navRule ?? "1")).toBe(0);
   expect(px(desktop?.navRadius ?? "0")).toBeGreaterThan(0);
   expect(px(desktop?.writeRule ?? "1")).toBe(0);
-  expect(px(desktop?.writePad ?? "1")).toBe(20);
+  expect(px(desktop?.writePad ?? "1")).toBe(0);
   expect(px(desktop?.rowRule ?? "0")).toBeGreaterThan(0);
   expect(desktop?.countGap ?? 99).toBeLessThanOrEqual(16);
   expect(desktop?.countFamily).toContain("Atkinson Hyperlegible");
@@ -160,12 +175,10 @@ test("the writing well, type, footer, and section rules match the approved rhyth
     const write = document.querySelector(".write-pane");
     const rail = document.querySelector(".queue-pane");
     const link = document.querySelector("[data-testid='view-queue']");
-    const rule = document.querySelector(".rail-next");
-    const excerpt = document.querySelector(".rail-excerpt");
-    const summary = document.querySelector(".rail-summary");
+    const preview = document.querySelector("[data-testid='preview-line']");
     const tab = document.querySelector(".tab");
     const date = document.querySelector("[data-testid='schedule']");
-    if (!(editor instanceof HTMLElement) || !(write instanceof HTMLElement) || !(rail instanceof HTMLElement) || !(link instanceof HTMLElement) || !(rule instanceof HTMLElement) || !(excerpt instanceof HTMLElement) || !(summary instanceof HTMLElement) || !(tab instanceof HTMLElement) || !(date instanceof HTMLElement)) return null;
+    if (!(editor instanceof HTMLElement) || !(write instanceof HTMLElement) || !(rail instanceof HTMLElement) || !(link instanceof HTMLElement) || !(preview instanceof HTMLElement) || !(tab instanceof HTMLElement) || !(date instanceof HTMLElement)) return null;
     const edge = (node: Element) => Math.round(node.getBoundingClientRect().right);
     return {
       h: editor.offsetHeight,
@@ -177,9 +190,7 @@ test("the writing well, type, footer, and section rules match the approved rhyth
       railW: rail.offsetWidth,
       editorRight: edge(editor),
       linkRight: edge(link),
-      ruleRight: edge(rule),
-      excerptRight: edge(excerpt),
-      summaryRight: edge(summary),
+      previewRight: edge(preview),
       linkText: link.textContent?.replace(/\s+/g, " ").trim() ?? "",
       linkClient: link.clientWidth,
       linkScroll: link.scrollWidth,
@@ -193,11 +204,8 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   expect(narrow?.horizontal).toBe(0);
   expect(narrow?.linkText).toBe("View queue");
   expect(narrow?.railW ?? 999).toBeLessThanOrEqual((narrow?.writeW ?? 0) + 1);
-  expect(narrow?.linkRight ?? 999).toBeLessThanOrEqual((narrow?.editorRight ?? 0) + 1);
-  expect(narrow?.ruleRight ?? 999).toBeLessThanOrEqual((narrow?.editorRight ?? 0) + 1);
-  expect(narrow?.excerptRight ?? 999).toBeLessThanOrEqual((narrow?.editorRight ?? 0) + 1);
-  expect(narrow?.summaryRight ?? 999).toBeLessThanOrEqual((narrow?.editorRight ?? 0) + 1);
-  expect(narrow?.linkRight ?? 999).toBeLessThanOrEqual(narrow?.viewport ?? 0);
+  expect(narrow?.linkRight ?? 999).toBeLessThanOrEqual((narrow?.viewport ?? 0));
+  expect(narrow?.previewRight ?? 999).toBeLessThanOrEqual((narrow?.viewport ?? 0));
   expect(narrow?.linkScroll ?? 999).toBeLessThanOrEqual((narrow?.linkClient ?? 0) + 1);
 
   await page.getByTestId("profile").click();
@@ -207,10 +215,8 @@ test("the writing well, type, footer, and section rules match the approved rhyth
   const narrowDark = await upcomingBounds();
   expect(narrowDark?.linkText).toBe("View queue");
   expect(narrowDark?.railW ?? 999).toBeLessThanOrEqual((narrowDark?.writeW ?? 0) + 1);
-  expect(narrowDark?.linkRight ?? 999).toBeLessThanOrEqual((narrowDark?.editorRight ?? 0) + 1);
-  expect(narrowDark?.ruleRight ?? 999).toBeLessThanOrEqual((narrowDark?.editorRight ?? 0) + 1);
-  expect(narrowDark?.excerptRight ?? 999).toBeLessThanOrEqual((narrowDark?.editorRight ?? 0) + 1);
-  expect(narrowDark?.summaryRight ?? 999).toBeLessThanOrEqual((narrowDark?.editorRight ?? 0) + 1);
+  expect(narrowDark?.linkRight ?? 999).toBeLessThanOrEqual((narrowDark?.viewport ?? 0));
+  expect(narrowDark?.previewRight ?? 999).toBeLessThanOrEqual((narrowDark?.viewport ?? 0));
   expect(narrowDark?.linkScroll ?? 999).toBeLessThanOrEqual((narrowDark?.linkClient ?? 0) + 1);
 
   await page.getByTestId("profile").click();

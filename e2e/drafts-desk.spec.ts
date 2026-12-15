@@ -19,13 +19,10 @@ function openData(signer: { npub: string; pubkey: string }) {
   );
 }
 
-async function chooseWhen(page: Page, when: Date) {
+async function chooseWhen(page: Page, phrase: string) {
   await page.getByTestId("schedule").click();
-  await page.getByTestId("time-day").fill(String(when.getDate()));
-  await page.getByTestId("time-month").fill(String(when.getMonth() + 1));
-  await page.getByTestId("time-year").fill(String(when.getFullYear()));
-  await page.getByTestId("time-hour").fill(String(when.getHours()));
-  await page.getByTestId("time-minute").fill(String(when.getMinutes()));
+  await page.getByTestId("time-natural").fill(phrase);
+  await page.getByTestId("time-natural").press("Enter");
   await page.getByTestId("time-apply").click();
   await expect(page.getByTestId("time-picker")).toHaveCount(0);
 }
@@ -47,10 +44,8 @@ test("saved drafts open in compose, update in place, and leave when scheduled", 
   await expect(page.getByTestId("new-draft")).toHaveText("New draft");
   await expect(page.getByTestId("view-queue")).toBeVisible();
 
-  const older = new Date(Date.now() + 2 * 60 * 60 * 1000);
-  const newer = new Date(Date.now() + 5 * 60 * 60 * 1000);
   await page.getByTestId("note-text").fill("Older desk note");
-  await chooseWhen(page, older);
+  await chooseWhen(page, "in 2 hours");
   const olderWhen = (await page.getByTestId("schedule").innerText()).replace(/\s+/g, " ").trim();
   await page.getByTestId("save-note").click();
   await expect(page.getByTestId("draft-row")).toHaveCount(1);
@@ -59,7 +54,7 @@ test("saved drafts open in compose, update in place, and leave when scheduled", 
   await page.getByTestId("new-draft").click();
   await expect(page.getByTestId("note-text")).toHaveValue("");
   await page.getByTestId("note-text").fill("Newer desk note");
-  await chooseWhen(page, newer);
+  await chooseWhen(page, "in 5 hours");
   const newerWhen = (await page.getByTestId("schedule").innerText()).replace(/\s+/g, " ").trim();
   expect(newerWhen).not.toBe(olderWhen);
   await page.getByTestId("save-note").click();
