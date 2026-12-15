@@ -1,0 +1,35 @@
+.sign-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 8px 0;
+  color: var(--color-muted);
+  font-size: 14px;
+}
+.sign-connect input {
+  width: 100%;
+  min-inline-size: 0;
+  min-block-size: 36px;
+  padding: 8px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+}
+.sign-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.sign-copy .tip {
+  min-block-size: 1.25em;
+  margin: 0;
+}
+.sign-off .field-note {
+  margin: 0 0 8px;
+  max-width: 42ch;
+}

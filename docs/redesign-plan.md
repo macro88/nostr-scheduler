@@ -124,14 +124,15 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ## R5 — Sign path truth (bunker on HTTP)
 
-- [ ] Depends on: R1; should follow R2 so Sign sits in the new shell
-- [ ] Files: Sign screen, bunker pairing state, disablement logic
-- [ ] One change: Honest pairing state. **Sign with bunker** usable on local HTTP OrbStack when a bunker is the path. Remove contradictory “paired” vs “Not paired”. Browser-extension HTTPS warning only when that path is chosen (item 11).
-- [ ] Result you see: Waiting note can be signed via bunker locally without a disabled ghost button.
-- [ ] Verification
-  - [ ] Unit: signer state machine / disablement predicates
-  - [ ] Live: profile with bunker/remote signer intent; open Sign with one waiting item; pass if bunker action is enabled when paired, and disabled only with a clear next step when not
-  - [ ] Perf: n/a
+- [x] Depends on: R1; should follow R2 so Sign sits in the new shell
+- [x] Files: Sign screen, bunker pairing state, disablement logic
+- [x] One change: Honest pairing state. **Sign with bunker** usable on local HTTP OrbStack when a bunker is the path. Remove contradictory “paired” vs “Not paired”. Browser-extension HTTPS warning only when that path is chosen (item 11).
+- [x] Result you see: Waiting note can be signed via bunker locally without a disabled ghost button.
+- [x] Verification
+  - [x] Unit: signer state machine / disablement predicates
+  - [x] Live: profile with bunker/remote signer intent; open Sign with one waiting item; pass if bunker action is enabled when paired, and disabled only with a clear next step when not
+  - [x] Perf: n/a
+- Evidence, 2026-12-15, production UI at `http://127.0.0.1:47821`, profile Desk, signer nip46, tour storage skipped. One approved note, "Bunker waiting note", ten minutes ahead. Before pairing, Sign with bunker was disabled, the status was Not paired, the panel said to scan the Amber code, and the page had no HTTPS note. After pairing, the status was Paired, the panel said Amber is paired for this profile, Sign with bunker was enabled, and the HTTPS note was still absent. Clicking it set the status to "Bunker signed 1" and cleared the waiting list. Profile Extension, signer nip07, showed "This page is HTTP. A browser extension that only runs on HTTPS will not appear here." Sign with bunker stayed disabled, with the scan sentence beside it. `vitest run test/sign-bunker.test.ts` passed, 6 tests.
 - **Review-gated:** yes
 
 ---
@@ -195,7 +196,7 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 - Which bakeoff variant you pick (R0).
 - Whether Board ships (R8).
-- Whether bunker pairing bugs are state UI only or deeper NIP-46 session bugs (R5 will prove).
+- The contradictory bunker state was the Sign screen treating a missing response as paired. A paired bunker then signed one waiting note on local HTTP.
 - Upload: config vs code defect (R6 will prove).
 
 ## Execution start

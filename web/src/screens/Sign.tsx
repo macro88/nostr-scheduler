@@ -6,9 +6,63 @@ import { api, cancelBrowserSign, signWithBrowser, type Item, type Nip46Info, typ
 import { plainError } from "../errors";
 import { formatQueueWhen, localZoneLabel } from "../format";
 import { usePendingSurface } from "../pending";
+import { signBunkerView, signerIntent, type BunkerQuery } from "../sign-bunker";
 import { InlineError, LoadingBlock } from "../states";
+import "../theme/sign.css";
 import { showCheck } from "../theme/motion";
 import { notifyError, notifySuccess } from "../toasts";
+
+const copyTimers = new WeakMap<HTMLButtonElement, number>();
+let lastCopyMessage = "";
+
+function legacyCopy(text: string): boolean {
+  const previousFocus = document.activeElement;
+  const field = document.createElement("textarea");
+  field.value = text;
+  field.setAttribute("readonly", "");
+  field.style.cssText = "position:fixed;inset-block-start:0;opacity:0";
+  document.body.append(field);
+  field.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    field.remove();
+    if (previousFocus instanceof HTMLElement) previousFocus.focus({ preventScroll: true });
+  }
+}
+
+async function copyConnectUri(button: HTMLButtonElement): Promise<void> {
+  const field = document.getElementById("sign-connect-uri");
+  const text = field instanceof HTMLInputElement ? field.value.trim() : "";
+  if (text === "") return;
+  const tip = button.parentElement?.querySelector(".tip");
+  if (!(tip instanceof HTMLElement)) return;
+  let ok = false;
+  try {
+    await navigator.clipboard.writeText(text);
+    ok = true;
+  } catch {
+    ok = legacyCopy(text);
+  }
+  window.clearTimeout(copyTimers.get(button));
+  let message = ok ? "Copied" : "Copy failed";
+  if (message === lastCopyMessage) message += "\u00A0";
+  lastCopyMessage = message;
+  button.toggleAttribute("data-copied", ok);
+  button.toggleAttribute("data-failed", !ok);
+  tip.textContent = "";
+  window.requestAnimationFrame(() => {
+    tip.textContent = message;
+  });
+  copyTimers.set(
+    button,
+    window.setTimeout(() => {
+      button.removeAttribute("data-copied");
+      button.removeAttribute("data-failed");
+      tip.textContent = "";
+    }, 2000),
+  );
+}
 
 export function Sign({ profile }: { profile: Profile }) {
   const queryClient = useQueryClient();
@@ -44,10 +98,15 @@ export function Sign({ profile }: { profile: Profile }) {
   useEffect(() => cancelBrowserSign, []);
   const browser = useMutation({
     mutationFn: () =>
-      signWithBrowser(profile.id, (index) => {
-        setStep(index);
-        setStatus(steps > 1 ? `Waiting for the signer. ${index} of ${steps}` : "Waiting for the signer");
-      }, selected, profile.pubkey),
+      signWithBrowser(
+        profile.id,
+        (index) => {
+          setStep(index);
+          setStatus(steps > 1 ? `Waiting for the signer. ${index} of ${steps}` : "Waiting for the signer");
+        },
+        selected,
+        profile.pubkey,
+      ),
     onSuccess: (count) => {
       const button = document.querySelector<HTMLElement>("[data-testid='sign-browser']");
       if (button) showCheck(button);
@@ -109,13 +168,17 @@ export function Sign({ profile }: { profile: Profile }) {
   const disconnect = useMutation({
     mutationFn: () => api("/api/nip46/disconnect", { method: "POST", body: JSON.stringify({ profileId: profile.id }) }),
     onSuccess: () => {
+      setListening(false);
       setStatus("Disconnected");
       void queryClient.invalidateQueries();
     },
   });
 
   useEffect(() => {
-    if (!info.data || info.data.paired || !info.data.connectUri) return;
+    if (!info.data || info.data.paired || !info.data.connectUri) {
+      if (info.data?.paired) setListening(false);
+      return;
+    }
     let cancelled = false;
     setListening(true);
     void api("/api/nip46/await", { method: "POST", body: JSON.stringify({ profileId: profile.id }) })
@@ -140,15 +203,44 @@ export function Sign({ profile }: { profile: Profile }) {
     };
   }, [info.data?.paired, info.data?.connectUri, profile.id, queryClient]);
 
+  const bunkerQuery: BunkerQuery = info.data
+    ? { state: "ready", paired: info.data.paired }
+    : info.isError
+      ? { state: "failed", message: info.error instanceof Error ? info.error.message : "The bunker status could not be loaded." }
+      : { state: "pending" };
+  const view = signBunkerView({
+    intent: signerIntent(profile.signer.kind),
+    query: bunkerQuery,
+    listening: listening || awaitPair.isPending,
+    httpPage: window.location.protocol === "http:",
+    bunkerBusy: bunker.isPending,
+  });
   const progress =
     browser.isPending || bunker.isPending
       ? steps > 1
         ? `Waiting for the signer. ${step} of ${steps}`
         : "Waiting for the signer"
       : status;
-  const unpaired = info.data && !info.data.paired;
+  const bunkerButton = (
+    <Button
+      type="button"
+      variant={view.primary === "bunker" && view.phase === "paired" ? "primary" : "outline"}
+      data-testid="sign-bunker"
+      onClick={() => bunker.mutate()}
+      disabled={!view.bunkerEnabled && !bunker.isPending}
+      pending={bunker.isPending}
+      aria-describedby={view.nextStep ? "bunker-next" : undefined}
+    >
+      Sign with bunker
+    </Button>
+  );
+  const browserButton = (
+    <Button type="button" variant={view.primary === "browser" ? "primary" : "outline"} data-testid="sign-browser" onClick={() => browser.mutate()} disabled={browser.isPending || chosen.length === 0}>
+      {chosen.length === 1 ? "Sign note" : chosen.length > 1 ? `Sign ${chosen.length} notes` : "Sign notes"}
+    </Button>
+  );
   return (
-    <section data-testid="sign" aria-label="Sign" className={`sign-layout${unpaired ? " is-pairing" : ""}`}>
+    <section data-testid="sign" aria-label="Sign" className={`sign-layout${view.showPairing ? " is-pairing" : ""}`}>
       <div className="sign-hero">
         <h1 id="section-title" tabIndex={-1}>
           Sign
@@ -162,7 +254,7 @@ export function Sign({ profile }: { profile: Profile }) {
         {surface.ready && !items.isError && waiting.length === 0 ? (
           <div data-testid="empty">
             <EmptyState title="Nothing is waiting to be signed.">
-              {unpaired ? <p className="support">Pair Amber first, then schedule a note from Compose.</p> : null}
+              {view.showPairing ? <p className="support">Pair Amber first, then schedule a note from Compose.</p> : null}
             </EmptyState>
           </div>
         ) : null}
@@ -215,9 +307,7 @@ export function Sign({ profile }: { profile: Profile }) {
           })}
         </div>
         {items.isError ? <InlineError error={items.error} fallback="The notes could not be loaded. Try again." /> : null}
-        {browser.error || bunker.error || pair.error || awaitPair.error ? (
-          <InlineError error={browser.error ?? bunker.error ?? pair.error ?? awaitPair.error} />
-        ) : null}
+        {browser.error || bunker.error || pair.error || awaitPair.error ? <InlineError error={browser.error ?? bunker.error ?? pair.error ?? awaitPair.error} /> : null}
         <div className="sign-off">
           <div className="ink-rule" aria-hidden="true" />
           {steps > 1 && (browser.isPending || bunker.isPending) ? (
@@ -225,31 +315,45 @@ export function Sign({ profile }: { profile: Profile }) {
               <span style={{ transform: `scaleX(${steps === 0 ? 0 : step / steps})` }} />
             </div>
           ) : null}
-          {window.location.protocol === "http:" ? (
+          {view.nextStep ? (
+            <p className="field-note" id="bunker-next" data-testid="bunker-next">
+              {view.nextStep}
+            </p>
+          ) : null}
+          {view.httpsWarning ? (
             <p className="field-note" data-testid="http-signer-note">
               This page is HTTP. A browser extension that only runs on HTTPS will not appear here.
             </p>
           ) : null}
-          <div className="actions">
-            <Button type="button" variant="primary" data-testid="sign-browser" onClick={() => browser.mutate()} disabled={browser.isPending || chosen.length === 0}>
-              {chosen.length === 1 ? "Sign note" : chosen.length > 1 ? `Sign ${chosen.length} notes` : "Sign notes"}
-            </Button>
-            <Button type="button" variant="outline" data-testid="sign-bunker" onClick={() => bunker.mutate()} disabled={!info.data?.paired || bunker.isPending}>
-              Sign with bunker
-            </Button>
-          </div>
+          <div className="actions">{view.primary === "bunker" ? <>{bunkerButton}{browserButton}</> : <>{browserButton}{bunkerButton}</>}</div>
         </div>
       </div>
       <aside className="bunker-panel">
         <h2>Amber / bunker</h2>
-        {unpaired ? (
+        <p className="support" data-testid="bunker-support">
+          {view.support}
+        </p>
+        {view.showPairing ? (
           <>
-            <p className="support">Open Amber → Applications → + and scan this code. Keep this page open while it connects.</p>
             {svg ? (
               <div data-testid="pair-qr" className="pair-qr" role="img" aria-label="Scan with Amber to pair" dangerouslySetInnerHTML={{ __html: svg.replace("<svg", '<svg aria-hidden="true" focusable="false"') }} />
             ) : null}
+            {info.data?.connectUri ? (
+              <>
+                <label className="sign-connect" htmlFor="sign-connect-uri">
+                  Nostr Connect URI
+                  <input id="sign-connect-uri" readOnly spellCheck={false} autoComplete="off" value={info.data.connectUri} />
+                </label>
+                <div className="sign-copy">
+                  <Button type="button" variant="outline" size="sm" data-testid="copy-connect-uri" onClick={(event) => void copyConnectUri(event.currentTarget)}>
+                    Copy URI
+                  </Button>
+                  <span className="tip" role="status" data-testid="copy-connect-status" />
+                </div>
+              </>
+            ) : null}
             <p className="field-note" data-testid="await-amber" role="status">
-              {listening || awaitPair.isPending ? "Waiting for Amber…" : "Ready to scan"}
+              {view.phase === "waiting" ? "Waiting for approval…" : "Ready to scan"}
             </p>
             <Button type="button" variant="outline" size="sm" data-testid="retry-amber" onClick={() => awaitPair.mutate()} disabled={awaitPair.isPending || listening}>
               Wait again
@@ -264,18 +368,16 @@ export function Sign({ profile }: { profile: Profile }) {
               </div>
             </details>
           </>
-        ) : (
-          <>
-            <p className="support">A remote signer is paired for this profile.</p>
-            <div className="pair-row">
-              <Button type="button" variant="outline" size="sm" data-testid="disconnect" onClick={() => disconnect.mutate()} disabled={!info.data?.paired || disconnect.isPending}>
-                Disconnect
-              </Button>
-            </div>
-          </>
-        )}
+        ) : null}
+        {view.phase === "paired" ? (
+          <div className="pair-row">
+            <Button type="button" variant="outline" size="sm" data-testid="disconnect" onClick={() => disconnect.mutate()} disabled={disconnect.isPending}>
+              Disconnect
+            </Button>
+          </div>
+        ) : null}
         <p className="bunker-status" data-testid="pair-state">
-          {info.data?.paired ? "Paired" : listening || awaitPair.isPending ? "Waiting for Amber" : "Not paired"}
+          {view.status}
         </p>
       </aside>
     </section>
