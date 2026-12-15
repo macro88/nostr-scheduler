@@ -3,14 +3,15 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Button, Input } from "@macro88/ui";
 import { api, signWithBrowser, type Item, type Nip46Info, type Profile } from "../api";
 import { draftsOf, type DraftRow } from "../drafts";
-import { appendMediaUrls, classifyMediaUrl, type MediaRef } from "../media";
+import { MediaAttach } from "../MediaAttach";
+import { appendMediaUrls, type MediaRef } from "../media";
 import { NotePreview } from "../NotePreview";
 import { formatQueueWhen, formatWhen, localZoneLabel } from "../format";
 import { containsPrivateKey, pasteWarning } from "../../../src/domain/private-key.js";
 import { humanError } from "../humanError";
 import { shortNpub } from "../npub";
 import { InlineError } from "../states";
-import { notifyError, notifySuccess } from "../toasts";
+import { notifySuccess } from "../toasts";
 import { flyScheduleChip } from "../theme/motion";
 import { useHourHint } from "../hour-hint";
 import { WhenField } from "../WhenField";
@@ -163,9 +164,6 @@ export function Composer({
   const [draftId, setDraftId] = useState<string | null>(null);
   const [replyCarry, setReplyCarry] = useState<ReplyCarry | null>(null);
   const [media, setMedia] = useState<MediaRef[]>([]);
-  const [mediaUrl, setMediaUrl] = useState("");
-  const [mediaBusy, setMediaBusy] = useState(false);
-  const fileInput = useRef<HTMLInputElement>(null);
   const scheduling = useRef(false);
   const draftsMarked = useRef(false);
   const revision = useRef(0);
@@ -355,7 +353,6 @@ export function Composer({
       setDraftId(null);
       setReplyCarry(null);
       setMedia([]);
-      setMediaUrl("");
       setNote("");
       setParts(onePart());
       setActivePart(0);
@@ -408,52 +405,14 @@ export function Composer({
     setRef("");
     setContext("");
     setMedia([]);
-    setMediaUrl("");
     setFormError(null);
     setWhen(Math.floor(Date.now() / 1000) + 60 * 60);
     window.setTimeout(() => editor.current?.focus(), 0);
   }
 
-  function addMediaUrl(raw: string) {
-    const url = raw.trim();
-    if (!url) return;
-    if (!/^https:\/\//i.test(url)) {
-      notifyError("Media must be an https URL.");
-      return;
-    }
-    const kind = classifyMediaUrl(url);
-    if (kind === "link") {
-      notifyError("That URL does not look like an image or video.");
-      return;
-    }
-    setMedia((current) => (current.some((item) => item.url === url) ? current : [...current, { url, kind }]));
-    setMediaUrl("");
+  function attachMedia(item: MediaRef) {
+    setMedia((current) => (current.some((entry) => entry.url === item.url) ? current : [...current, item]));
     revision.current += 1;
-  }
-
-  async function onPickFile(file: File | undefined) {
-    if (!file) return;
-    setMediaBusy(true);
-    setFormError(null);
-    try {
-      const tokenResponse = await fetch("/api/session");
-      const session = (await tokenResponse.json()) as { token: string };
-      const body = new FormData();
-      body.append("file", file);
-      const response = await fetch("/api/media", {
-        method: "POST",
-        headers: { "x-csrf-token": session.token },
-        body,
-      });
-      const payload = (await response.json()) as { url?: string; error?: string };
-      if (!response.ok || !payload.url) throw new Error(payload.error ?? "media upload failed");
-      addMediaUrl(payload.url);
-    } catch (error) {
-      showFormError(error);
-    } finally {
-      setMediaBusy(false);
-      if (fileInput.current) fileInput.current.value = "";
-    }
   }
 
   function loadDraft(row: DraftRow) {
@@ -748,52 +707,14 @@ export function Composer({
                   <p>{pasteWarning}</p>
                 </div>
               ) : null}
-              <details className="media-attach" data-testid="media-attach" data-tour="compose-media">
-                <summary>Add image or video</summary>
-                <div className="media-attach-row">
-                  <Input
-                    className="mono"
-                    label="Image or video URL"
-                    data-testid="media-url"
-                    placeholder="https://"
-                    value={mediaUrl}
-                    onChange={(event) => setMediaUrl(event.target.value)}
-                  />
-                  <Button type="button" variant="outline" size="sm" data-testid="media-add-url" onClick={() => addMediaUrl(mediaUrl)} disabled={!mediaUrl.trim()}>
-                    Add
-                  </Button>
-                  <Button type="button" variant="outline" size="sm" data-testid="media-pick" onClick={() => fileInput.current?.click()} disabled={mediaBusy}>
-                    {mediaBusy ? "Uploading…" : "Upload"}
-                  </Button>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept="image/*,video/*"
-                    hidden
-                    data-testid="media-file"
-                    onChange={(event) => void onPickFile(event.target.files?.[0])}
-                  />
-                </div>
-                {media.length > 0 ? (
-                  <ul className="media-chip-list">
-                    {media.map((item) => (
-                      <li key={item.url}>
-                        <button
-                          type="button"
-                          className="media-chip"
-                          data-testid="media-chip"
-                          onClick={() => {
-                            revision.current += 1;
-                            setMedia((current) => current.filter((entry) => entry.url !== item.url));
-                          }}
-                        >
-                          Remove {item.kind}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </details>
+              <MediaAttach
+                media={media}
+                onAttach={attachMedia}
+                onRemove={(url) => {
+                  revision.current += 1;
+                  setMedia((current) => current.filter((entry) => entry.url !== url));
+                }}
+              />
             </div>
           </div>
         </div>

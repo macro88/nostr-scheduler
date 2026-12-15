@@ -139,14 +139,15 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ## R6 — Media attach surface + upload
 
-- [ ] Depends on: R2
-- [ ] Files: media attach UI in Composer, upload API client messaging
-- [ ] One change: Opaque popover/panel for Add image or video (item 4). Errors readable above chrome (item 5). Upload either works in demo/local config or fails with a clear “not configured” message—not a buried red smear.
-- [ ] Result you see: Attach UI looks intentional. Failures are readable.
-- [ ] Verification
-  - [ ] Unit: upload error mapping
-  - [ ] Live: open attach; attempt upload; pass if no footer text shows through and any error is fully readable
-  - [ ] Perf: n/a
+- [x] Depends on: R2
+- [x] Files: media attach UI in Composer, upload API client messaging
+- [x] One change: Opaque popover/panel for Add image or video (item 4). Errors readable above chrome (item 5). Upload either works in demo/local config or fails with a clear “not configured” message—not a buried red smear.
+- [x] Result you see: Attach UI looks intentional. Failures are readable.
+- [x] Verification
+  - [x] Unit: upload error mapping
+  - [x] Live: open attach; attempt upload; pass if no footer text shows through and any error is fully readable
+  - [x] Perf: n/a
+- Evidence, 2026-12-15, demo at `http://127.0.0.1:4196`, `NOSTR_SCHEDULER_MEDIA_UPLOAD` unset, profile Desk, tour skipped. Desktop 1280×800 and phone 390×800. Opened Add image or video. The panel background was `rgb(255, 255, 255)` with alpha 1. The sentence "Upload is not configured. Paste an https image or video URL." sat above the URL field, inside the panel, and inside the viewport. `elementFromPoint` on that sentence hit the error, not the footer. The error rectangle did not overlap the footer. Clicking Upload left the same sentence in place and selected no file. An `http://` URL changed the sentence to "Media must be an https URL." `https://example.com/pic.png` cleared the sentence and added a Remove image chip. The URL field took focus when the panel opened. `vitest run test/media-upload.test.ts` passed, 8 tests.
 - **Review-gated:** yes
 
 ---
@@ -198,7 +199,7 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 - Which bakeoff variant you pick (R0).
 - Whether Board ships (R8).
 - The contradictory bunker state was the Sign screen treating a missing response as paired. A paired bunker then signed one waiting note on local HTTP.
-- Upload: config vs code defect (R6 will prove).
+- Upload is not configured unless `NOSTR_SCHEDULER_MEDIA_UPLOAD` is set. The panel says so. A live host upload was not run.
 
 ## Execution start
 
