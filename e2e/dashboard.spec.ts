@@ -118,7 +118,7 @@ test("shows the loaded profile, a timeframe, and the queue without signing", asy
     const primary = await page.locator(".nav-primary button").evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-testid")),
     );
-    expect(primary).toEqual(["nav-compose", "nav-calendar", "nav-sign"]);
+    expect(primary).toEqual(["nav-compose", "nav-board", "nav-calendar", "nav-sign"]);
     await page.evaluate(async () => {
       const opened = await fetch("/api/session");
       const body = (await opened.json()) as { token: string };

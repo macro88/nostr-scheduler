@@ -272,12 +272,12 @@ export function FirstRun({
             </div>
             <div className="section-nav">
               <div className="nav-primary">
-                {["Compose", "Queue", "Sign"].map((name) => (
+                {["Compose", "Board", "Queue", "Sign"].map((name) => (
                   <button key={name} type="button" aria-current={name === "Compose" ? "page" : undefined}>{name}</button>
                 ))}
               </div>
               <div className="nav-secondary">
-                {["Inbox", "Log", "Board", "Dashboard", "Outliers", "Research", "Performance", "Lookup", "Team"].map((name) => (
+                {["Inbox", "Log", "Dashboard", "Outliers", "Research", "Performance", "Lookup", "Team"].map((name) => (
                   <button key={name} type="button">{name}</button>
                 ))}
               </div>

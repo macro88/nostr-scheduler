@@ -2,8 +2,7 @@ export const views = ["inbox", "compose", "board", "calendar", "log", "sign", "o
 
 export type View = (typeof views)[number];
 
-/** First-class destinations — always visible. Queue is the calendar view. */
-export const primaryViews = ["compose", "calendar", "sign"] as const satisfies readonly View[];
+/** Queue is the calendar view. */
+export const primaryViews = ["compose", "board", "calendar", "sign"] as const satisfies readonly View[];
 
-/** Secondary destinations — always visible, quieter chrome. Board/Dashboard demoted until they earn primary. */
-export const moreViews = ["inbox", "log", "board", "dashboard", "outliers", "research", "performance", "lookup", "team"] as const satisfies readonly View[];
+export const moreViews = ["inbox", "log", "dashboard", "outliers", "research", "performance", "lookup", "team"] as const satisfies readonly View[];

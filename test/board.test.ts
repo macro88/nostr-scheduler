@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { boardColumn, boardMove, draftBody, ROUGH_BODY_LIMIT, type BoardColumnId, type BoardItem } from "../web/src/board.ts";
+import { BOARD_COLUMNS, boardColumn, boardCue, boardHold, boardMove, boardTargets, draftBody, ROUGH_BODY_LIMIT, type BoardColumnId, type BoardItem } from "../web/src/board.ts";
 
 const statuses = ["draft", "suggestion", "approved", "rejected", "signed", "queued", "sent", "failed", "missed", "discarded"] as const;
 
@@ -66,5 +66,33 @@ describe("boardMove", () => {
     expect(boardMove("rough", "ready")).toBeNull();
     expect(boardMove("writing", "rough")).toBeNull();
     expect(boardMove("ready", "writing")).toBeNull();
+  });
+});
+
+describe("board lanes", () => {
+  test("each lane says what belongs there", () => {
+    expect(BOARD_COLUMNS.map((column) => [column.id, column.label, column.empty])).toEqual([
+      ["rough", "Rough ideas", "Short ideas from bots and people. A line is enough."],
+      ["writing", "Writing", "Drafts in progress. Drag one to Ready when it can be scheduled."],
+      ["ready", "Ready", "Approved notes, waiting to be signed."],
+    ]);
+  });
+
+  test("only a writing note can be dropped, and only on Ready", () => {
+    expect(boardTargets("writing")).toEqual(["ready"]);
+    expect(boardTargets("rough")).toEqual([]);
+    expect(boardTargets("ready")).toEqual([]);
+  });
+
+  test("names the drop and refuses a lane that cannot take the note", () => {
+    expect(boardCue("writing", "ready", false)).toBe("Drop to approve");
+    expect(boardCue("writing", "ready", true)).toBe("Drop to approve");
+    expect(boardCue("writing", "rough", false)).toBeNull();
+    expect(boardCue("writing", "writing", true)).toBeNull();
+    expect(boardHold("writing", "ready")).toBeNull();
+    expect(boardHold("writing", "writing")).toBeNull();
+    expect(boardCue("writing", "rough", true)).toBe("Rough ideas are short notes. This one stays in Writing.");
+    expect(boardHold("rough", "ready")).toBe("That column does not take this note.");
+    expect(boardHold("ready", "writing")).toBe("That column does not take this note.");
   });
 });

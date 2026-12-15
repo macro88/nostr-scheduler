@@ -112,11 +112,11 @@ test("shows the operator's own notes with multipliers and bands", async ({ page 
     const primary = await page.locator(".nav-primary button").evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-testid")),
     );
-    expect(primary).toEqual(["nav-compose", "nav-calendar", "nav-sign"]);
+    expect(primary).toEqual(["nav-compose", "nav-board", "nav-calendar", "nav-sign"]);
     const secondary = await page.locator(".nav-secondary button").evaluateAll((nodes) =>
       nodes.map((node) => node.getAttribute("data-testid")),
     );
-    expect(secondary).toEqual(["nav-inbox", "nav-log", "nav-board", "nav-dashboard", "nav-outliers", "nav-research", "nav-performance", "nav-lookup", "nav-team"]);
+    expect(secondary).toEqual(["nav-inbox", "nav-log", "nav-dashboard", "nav-outliers", "nav-research", "nav-performance", "nav-lookup", "nav-team"]);
     await goToSection(page, "performance");
     await expect(page.getByRole("heading", { name: "Performance" })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Do more" })).toBeVisible();

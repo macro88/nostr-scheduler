@@ -35,7 +35,7 @@ trunk
   └─ R6  Media attach surface           [after R2]    ← review-gated
 
 R7  Queue calm polish                   [after R1; prefers R2]  ← review-gated
-R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product call
+R8  Board lanes (kept)                  [after R1]    ← review-gated
 ```
 
 **Independent from trunk:** R0 only.  
@@ -43,7 +43,7 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ### Operator calls (no code settles these)
 
-1. **Board in redesign v1?** Recommendation: **cut or hide from primary nav** until Compose/Sign delight. Ship less, ship better.
+1. **Board in redesign v1?** Kept. The operator chose the drafting section. A short note stays in Rough ideas. A longer draft sits in Writing. Approving a Writing card moves it to Ready.
 2. **Visual world?** Recommendation: keep Nostr brand tokens (`@macro88/theme-nostr`) but **new composition** (type scale, spacing, chrome, calendar). Full new brand world only if you want an Impeccable/world pass later.
 
 ---
@@ -167,18 +167,20 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 
 ---
 
-## R8 — Board decision
+## R8 — Board lanes
 
-- [ ] Depends on: R1
-- [ ] Files: Board screen or nav removal
-- [ ] One change: **Either** real kanban (drag, affordances, item 10) **or** remove/hide from primary nav. No static fake board.
-- [ ] Result you see: Board is honest—great or gone.
-- [ ] Verification
-  - [ ] Unit: board interaction tests if kept
-  - [ ] Live: if kept, drag card Rough→Writing→Ready; if removed, Board absent from primary nav
-  - [ ] Perf: n/a
-- **Review-gated:** yes  
-- **Blocked on operator call:** keep vs cut
+The operator kept Board and asked for the bot idea workflow to be polished. Board is the drafting section. It is not a second queue and it does not publish.
+
+- [x] Depends on: R1
+- [x] Files: `web/src/screens/Board.tsx`, `web/src/board.ts`, `web/src/theme/board.css`, `web/src/views.ts`, `web/src/screens/FirstRun.tsx`
+- [x] One change: Board is a primary destination beside Compose, Queue, and Sign. The lanes are Rough ideas, Writing, and Ready.
+- [x] Result you see: A Writing card can be dragged onto Ready. The note is approved. A short idea stays in Rough ideas.
+- [x] Verification
+  - [x] Unit: `test/board.test.ts` covers the column, the approve move, and the hold copy
+  - [x] Live: drag a Writing card onto Ready at 1280×800 and at 390×800. The status becomes `approved`.
+  - [x] Perf: n/a
+- Evidence, 2026-12-15, production UI at `http://127.0.0.1:4418`, profile Desk, tour storage marked done. Desktop 1280×800. The Board section background is transparent, padding 0, shadow none, on page `rgb(245, 242, 247)`. The title is "Board" at 22px weight 700. Primary nav is Compose, Board, Queue, Sign. Three lanes fill the viewport. A Writing card dragged onto Ready shows a black "Drop to approve" pill and the lane class `is-over`. The drop returns "Moved to Ready." and `GET /api/items?profileId=desk` reports that note as `approved`. The short note "Ship the board" stays `draft` in Rough ideas. Phone 390×800. The three lanes stack, page overflow is 0, and primary nav buttons sit inside the viewport. Dragging a Writing card toward the bottom scrolls the page until Ready is `is-over`, and the drop approves the note. `vitest run test/board.test.ts` passed, 7 tests. `e2e/unsigned-board.spec.ts` passed. The drag and Move to Ready each approve one note, the short note stays a draft, and the 390 layout stacks with overflow 0. A drag does not move Rough ideas into Writing. A draft under 40 trimmed characters stays in Rough ideas, and a longer draft is Writing. Dropping a Writing card on Rough ideas leaves it in Writing and says "Rough ideas are short notes. This one stays in Writing." Suggestions stay in Inbox. New idea posts to `POST /api/drafts` with `proposedFireAt` one hour ahead, because a draft requires a time, so the note also appears on the Queue at that time. A card has no discussion thread and no control that opens it in Compose.
+- **Review-gated:** yes
 
 ---
 
@@ -189,7 +191,7 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 | Experience First | Prioritize Compose / When / Sign / errors over polishing Research/Board soup; ship less better. |
 | Redesign from First Principles | New shell as if delight was day-one; do not bolt rings onto gauntlet chrome. |
 | Exhaust the Design Space | R0 bakeoff before production CSS. |
-| Subtract Before You Add | Cut Sections mega-menu and recommend cutting Board from v1 nav. |
+| Subtract Before You Add | Cut the Sections mega-menu. The first recommendation was to cut Board. The operator kept Board as the drafting section. |
 | Sequence verifiable units | One PR = one change + live proof; interaction PRs review-gated. |
 
 ---
@@ -197,7 +199,6 @@ R8  Board (real kanban OR remove)       [after R1]    ← review-gated, product 
 ## Unproven until execution
 
 - Which bakeoff variant you pick (R0).
-- Whether Board ships (R8).
 - The contradictory bunker state was the Sign screen treating a missing response as paired. A paired bunker then signed one waiting note on local HTTP.
 - Upload is not configured unless `NOSTR_SCHEDULER_MEDIA_UPLOAD` is set. The panel says so. A live host upload was not run.
 
