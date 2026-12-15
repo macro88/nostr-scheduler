@@ -91,6 +91,8 @@ function hits(hexes: readonly string[], includeTokenFile = false): string[] {
   for (const path of files(root)) {
     const rel = relative(root, path).split(sep).join("/");
     if (!includeTokenFile && rel === tokenFile) continue;
+    // Quoted measurements and the throwaway bakeoff are not a second theme.
+    if (rel.startsWith("docs/gauntlet-typefully/") || rel.startsWith("docs/redesign-prototypes/")) continue;
     const source = readFileSync(path, "utf8");
     const lines = source.split("\n");
     lines.forEach((line, index) => {

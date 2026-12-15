@@ -1,0 +1,481 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Scheduler redesign bakeoff (throwaway)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;700&family=IBM+Plex+Sans:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,500;600&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #f3f0f5;
+      --surface: #ffffff;
+      --ink: #1c1224;
+      --muted: #6e587c;
+      --line: #d2c4dc;
+      --accent: #662482;
+      --accent-soft: #f0e6f5;
+      --danger: #a11f3a;
+      --radius: 12px;
+      --radius-sm: 8px;
+      --shadow: 0 18px 50px color-mix(in srgb, var(--ink) 14%, transparent);
+      --font: "IBM Plex Sans", system-ui, sans-serif;
+      --display: "IBM Plex Sans", system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; }
+    body {
+      font-family: var(--font);
+      color: var(--ink);
+      background: var(--bg);
+      min-height: 100%;
+    }
+    button, input { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    :focus { outline: none; }
+    :focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: 3px;
+    }
+
+    /* Bakeoff chrome */
+    .bakeoff {
+      position: sticky; top: 0; z-index: 40;
+      display: flex; flex-wrap: wrap; gap: 12px; align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: color-mix(in srgb, var(--ink) 92%, black);
+      color: #f7f4fa;
+    }
+    .bakeoff h1 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+    .bakeoff p { margin: 0; font-size: 12px; opacity: 0.75; max-width: 42rem; }
+    .switcher { display: flex; gap: 8px; }
+    .switcher button {
+      border: 1px solid color-mix(in srgb, white 28%, transparent);
+      background: transparent; color: inherit;
+      border-radius: 999px; padding: 8px 14px; font-size: 13px; font-weight: 600;
+    }
+    .switcher button[aria-pressed="true"] {
+      background: white; color: var(--ink); border-color: white;
+    }
+    .blurb {
+      margin: 0; padding: 12px 16px; font-size: 13px; line-height: 1.45;
+      background: color-mix(in srgb, var(--accent) 8%, var(--bg));
+      border-bottom: 1px solid var(--line);
+    }
+    .blurb strong { font-weight: 650; }
+
+    .app { min-height: calc(100vh - 96px); display: flex; flex-direction: column; }
+    .top {
+      display: flex; align-items: center; gap: 20px;
+      padding: 14px 20px; border-bottom: 1px solid var(--line);
+      background: var(--surface);
+    }
+    .brand { font-family: var(--display); font-weight: 700; font-size: 18px; letter-spacing: -0.02em; }
+    .peer {
+      display: flex; gap: 4px; padding: 4px;
+      border-radius: 999px; background: color-mix(in srgb, var(--line) 55%, white);
+    }
+    .peer a {
+      text-decoration: none; color: var(--muted);
+      padding: 8px 14px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    }
+    .peer a[aria-current="page"] { background: var(--ink); color: white; }
+    .top .spacer { flex: 1; }
+    .who {
+      display: flex; align-items: center; gap: 8px;
+      padding: 6px 10px 6px 6px; border-radius: 999px;
+      border: 1px solid var(--line); background: var(--surface); font-size: 13px; font-weight: 600;
+    }
+    .avatar {
+      width: 28px; height: 28px; border-radius: 50%;
+      background: var(--accent-soft); color: var(--accent);
+      display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    }
+
+    .stage { flex: 1; display: grid; gap: 16px; padding: 16px 20px 24px; min-height: 0; }
+    .panel {
+      background: var(--surface); border: 1px solid var(--line);
+      border-radius: var(--radius); min-height: 0; overflow: auto;
+    }
+    .panel h2 {
+      margin: 0; padding: 14px 16px 8px; font-size: 12px; font-weight: 650;
+      letter-spacing: 0.04em; text-transform: uppercase; color: var(--muted);
+    }
+    .drafts { display: flex; flex-direction: column; }
+    .new-draft {
+      margin: 0 12px 10px; border: 1px dashed var(--line); background: transparent;
+      border-radius: var(--radius-sm); padding: 10px 12px; text-align: left; font-weight: 600; font-size: 13px;
+    }
+    .new-draft:hover { border-color: var(--accent); color: var(--accent); }
+    .draft {
+      margin: 0 8px 6px; border: 0; background: transparent; text-align: left;
+      border-radius: var(--radius-sm); padding: 10px 12px;
+    }
+    .draft[aria-current="true"] { background: var(--accent-soft); }
+    .draft .t { display: block; font-size: 13px; font-weight: 600; }
+    .draft .m { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+
+    .compose {
+      display: flex; flex-direction: column; padding: 18px 20px 16px; gap: 12px;
+      overflow: visible; /* rings must not clip */
+    }
+    .compose .title {
+      font-family: var(--display); font-size: 22px; font-weight: 700;
+      letter-spacing: -0.03em; margin: 0;
+    }
+    .kinds { display: flex; gap: 4px; border-bottom: 1px solid var(--line); }
+    .kinds button {
+      border: 0; background: transparent; padding: 10px 12px; color: var(--muted); font-weight: 600;
+      border-bottom: 2px solid transparent; margin-bottom: -1px;
+    }
+    .kinds button[aria-pressed="true"] { color: var(--accent); border-bottom-color: var(--accent); }
+    .note {
+      flex: 1; min-height: 280px; width: 100%; resize: none; border: 0; background: transparent;
+      font-size: 22px; line-height: 1.45; padding: 8px 2px;
+    }
+    .note::placeholder { color: color-mix(in srgb, var(--muted) 70%, white); }
+    .bar {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+      padding-top: 8px; border-top: 1px solid var(--line);
+    }
+    .bar .grow { flex: 1; }
+    .ghost {
+      border: 0; background: transparent; color: var(--muted); text-decoration: underline;
+      text-underline-offset: 3px; font-size: 13px; padding: 10px 4px;
+    }
+    .btn {
+      border: 1px solid var(--line); background: var(--surface);
+      border-radius: var(--radius-sm); padding: 10px 14px; font-weight: 650; font-size: 14px;
+      display: inline-flex; align-items: center; gap: 8px;
+    }
+    .btn:hover { border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+    .btn-primary {
+      border-color: var(--accent); background: var(--accent); color: white;
+    }
+    .btn-primary:hover { filter: brightness(1.05); }
+    .btn-when {
+      border-color: var(--ink); background: var(--ink); color: white;
+      box-shadow: 0 1px 0 color-mix(in srgb, black 20%, transparent);
+    }
+    .btn-when svg { opacity: 0.9; }
+    .attach summary {
+      list-style: none; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--muted);
+      padding: 8px 0;
+    }
+    .attach summary::-webkit-details-marker { display: none; }
+    .attach[open] summary { color: var(--ink); }
+    .attach-panel {
+      margin-top: 8px; padding: 14px; border-radius: var(--radius);
+      border: 1px solid var(--line); background: var(--surface);
+      box-shadow: var(--shadow); display: grid; gap: 10px;
+    }
+    .attach-panel label { font-size: 12px; font-weight: 650; color: var(--muted); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row input {
+      flex: 1; min-width: 160px; border: 1px solid var(--line); border-radius: var(--radius-sm);
+      padding: 10px 12px; background: white;
+    }
+
+    .preview {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      padding: 20px 12px; gap: 10px;
+    }
+    .preview .label { font-size: 11px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+    .phone {
+      width: min(100%, 280px); aspect-ratio: 9 / 19.5;
+      border-radius: 28px; border: 10px solid #1a1a1a; background: #fff;
+      box-shadow: var(--shadow); overflow: hidden; display: flex; flex-direction: column;
+    }
+    .phone .xbar {
+      padding: 14px 12px 8px; display: flex; gap: 8px; align-items: center;
+      border-bottom: 1px solid #eee; font-size: 12px;
+    }
+    .phone .xbar .av { width: 32px; height: 32px; border-radius: 50%; background: #ddd; }
+    .phone .xbar .name { font-weight: 700; }
+    .phone .xbar .handle { color: #777; }
+    .phone .body { padding: 12px; font-size: 14px; line-height: 1.4; flex: 1; color: #222; }
+    .phone .eng { padding: 10px 12px; border-top: 1px solid #eee; display: flex; gap: 14px; color: #777; font-size: 12px; }
+
+    /* A Write desk */
+    [data-variant="a"] .stage {
+      grid-template-columns: 220px minmax(0, 1fr) 300px;
+      grid-template-rows: 1fr;
+    }
+
+    /* B Focus stage */
+    [data-variant="b"] {
+      --bg: #ebe7ef;
+      --radius: 10px;
+    }
+    [data-variant="b"] .stage {
+      grid-template-columns: 168px minmax(0, 1fr) 240px;
+    }
+    [data-variant="b"] .compose { padding: 12px 16px; }
+    [data-variant="b"] .note { font-size: 20px; min-height: 360px; }
+    [data-variant="b"] .bar {
+      position: sticky; bottom: 0; background: color-mix(in srgb, var(--surface) 92%, transparent);
+      backdrop-filter: blur(8px); margin: 0 -16px -16px; padding: 12px 16px;
+    }
+    [data-variant="b"] .phone { width: 220px; border-width: 8px; border-radius: 22px; }
+
+    /* C Ink paper */
+    [data-variant="c"] {
+      --bg: #efe8dc;
+      --surface: #f7f1e6;
+      --ink: #1a1612;
+      --muted: #6b6258;
+      --line: #d9cebc;
+      --accent: #1a1612;
+      --accent-soft: #e7dfd0;
+      --font: "Source Serif 4", Georgia, serif;
+      --display: "Fraunces", Georgia, serif;
+      --radius: 4px;
+      --radius-sm: 3px;
+      --shadow: 0 12px 40px color-mix(in srgb, var(--ink) 12%, transparent);
+    }
+    [data-variant="c"] .peer { background: color-mix(in srgb, var(--line) 70%, white); border-radius: 4px; }
+    [data-variant="c"] .peer a[aria-current="page"] { background: var(--ink); }
+    [data-variant="c"] .stage {
+      grid-template-columns: 200px minmax(0, 1fr) 280px;
+    }
+    [data-variant="c"] .compose {
+      background:
+        linear-gradient(90deg, transparent 39px, color-mix(in srgb, #c45c3a 25%, transparent) 40px, transparent 41px),
+        var(--surface);
+      padding-left: 56px;
+    }
+    [data-variant="c"] .note { font-size: 23px; line-height: 1.55; }
+    [data-variant="c"] .btn-primary,
+    [data-variant="c"] .btn-when { background: var(--ink); border-color: var(--ink); }
+    [data-variant="c"] .kinds button[aria-pressed="true"] { color: var(--ink); border-bottom-color: var(--ink); }
+    [data-variant="c"] .phone { border-color: #2a241c; border-radius: 18px; border-width: 8px; }
+
+    dialog.schedule {
+      border: 1px solid var(--line); border-radius: 16px; padding: 0;
+      width: min(380px, calc(100vw - 32px)); box-shadow: var(--shadow);
+      background: var(--surface); color: var(--ink);
+    }
+    dialog.schedule::backdrop { background: color-mix(in srgb, var(--ink) 28%, transparent); }
+    .sched-head {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 14px 16px; border-bottom: 1px solid var(--line);
+    }
+    .sched-head h3 { margin: 0; font-size: 16px; font-weight: 700; }
+    .sched-body { padding: 14px 16px 16px; display: grid; gap: 12px; }
+    .tz { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+    .nl {
+      width: 100%; border: 1px solid var(--line); border-radius: var(--radius-sm);
+      padding: 11px 12px; background: white;
+    }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+    .chips button {
+      border: 0; background: var(--accent-soft); color: var(--ink);
+      border-radius: 999px; padding: 8px 12px; font-size: 12px; font-weight: 650;
+    }
+    .cal { display: grid; gap: 8px; }
+    .cal-nav { display: flex; align-items: center; justify-content: space-between; }
+    .cal-nav strong { font-size: 14px; }
+    .cal-nav button {
+      width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line); background: white;
+    }
+    .dow, .days { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; text-align: center; }
+    .dow span { font-size: 11px; color: var(--muted); font-weight: 650; padding: 4px 0; }
+    .days button {
+      aspect-ratio: 1; border: 0; border-radius: 50%; background: transparent;
+      font-size: 13px; font-variant-numeric: tabular-nums; font-weight: 500;
+    }
+    .days button:hover { background: var(--accent-soft); }
+    .days button[aria-selected="true"] { background: var(--accent); color: white; font-weight: 700; }
+    .days button:disabled { opacity: 0.28; }
+    .sched-foot { display: flex; justify-content: flex-end; padding-top: 4px; }
+
+    .hidden { display: none !important; }
+    @media (max-width: 980px) {
+      [data-variant] .stage { grid-template-columns: 1fr; }
+      .preview { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <header class="bakeoff">
+    <div>
+      <h1>R0 bakeoff · throwaway</h1>
+      <p>Pick a direction for production. Keys 1 / 2 / 3. Not the real app.</p>
+    </div>
+    <div class="switcher" role="group" aria-label="Design variants">
+      <button type="button" data-go="a" aria-pressed="true">A Write desk</button>
+      <button type="button" data-go="b" aria-pressed="false">B Focus stage</button>
+      <button type="button" data-go="c" aria-pressed="false">C Ink paper</button>
+    </div>
+  </header>
+
+  <p class="blurb" id="blurb"><strong>A · Write desk.</strong> Typefully-shaped calm. Three columns, plum accent, peer nav. Best if the phone preview is part of how you trust the post.</p>
+
+  <div class="app" data-variant="a" id="app">
+    <header class="top">
+      <div class="brand">Scheduler</div>
+      <nav class="peer" aria-label="Primary">
+        <a href="#compose" aria-current="page">Compose</a>
+        <a href="#queue">Queue</a>
+        <a href="#sign">Sign</a>
+      </nav>
+      <div class="spacer"></div>
+      <div class="who"><span class="avatar">M</span> Macro88</div>
+    </header>
+
+    <main class="stage">
+      <aside class="panel drafts" aria-label="Drafts">
+        <h2>Drafts</h2>
+        <button type="button" class="new-draft">+ New draft</button>
+        <button type="button" class="draft" aria-current="true">
+          <span class="t">Hey this is a test…</span>
+          <span class="m">Today · unsaved</span>
+        </button>
+        <button type="button" class="draft">
+          <span class="t">Empty note</span>
+          <span class="m">No text yet</span>
+        </button>
+      </aside>
+
+      <section class="panel compose" aria-label="Compose">
+        <h1 class="title">Write a note</h1>
+        <div class="kinds" role="tablist" aria-label="Kind">
+          <button type="button" aria-pressed="true">Note</button>
+          <button type="button" aria-pressed="false">Thread</button>
+          <button type="button" aria-pressed="false">Reply</button>
+        </div>
+        <textarea class="note" placeholder="Write a note"></textarea>
+        <details class="attach">
+          <summary>Add image or video</summary>
+          <div class="attach-panel">
+            <label for="url">Image or video URL</label>
+            <div class="row">
+              <input id="url" type="url" placeholder="https://" />
+              <button type="button" class="btn btn-primary">Add</button>
+              <button type="button" class="btn">Upload</button>
+            </div>
+          </div>
+        </details>
+        <div class="bar">
+          <button type="button" class="btn btn-when" id="when-btn" aria-haspopup="dialog">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <rect x="2" y="3" width="12" height="11" rx="2" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M2 6.5h12M5 1.5v3M11 1.5v3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            Tue 15 Dec, 11:02
+          </button>
+          <span class="grow"></span>
+          <button type="button" class="ghost">Save without scheduling</button>
+          <button type="button" class="btn btn-primary">Sign &amp; schedule</button>
+        </div>
+      </section>
+
+      <aside class="panel preview" aria-label="Mobile preview">
+        <div class="label">Mobile preview</div>
+        <div class="phone">
+          <div class="xbar">
+            <div class="av"></div>
+            <div>
+              <div class="name">Macro88</div>
+              <div class="handle">@macro88</div>
+            </div>
+          </div>
+          <div class="body" id="phone-body">Your note will appear here.</div>
+          <div class="eng"><span>Reply</span><span>Repost</span><span>Like</span></div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <dialog class="schedule" id="schedule" aria-labelledby="sched-title">
+    <div class="sched-head">
+      <h3 id="sched-title">Schedule</h3>
+      <button type="button" class="btn" id="sched-close" value="cancel">Close</button>
+    </div>
+    <div class="sched-body">
+      <div class="tz">Hong Kong · UTC+08:00</div>
+      <input class="nl" type="text" placeholder="tomorrow at 9am" aria-label="Natural language time" />
+      <div class="chips">
+        <button type="button">Next slot</button>
+        <button type="button">Browse queue</button>
+        <button type="button">Best time</button>
+      </div>
+      <div class="cal">
+        <div class="cal-nav">
+          <button type="button" aria-label="Previous month">‹</button>
+          <strong>December 2026</strong>
+          <button type="button" aria-label="Next month">›</button>
+        </div>
+        <div class="dow" aria-hidden="true">
+          <span>Mo</span><span>Tu</span><span>We</span><span>Th</span><span>Fr</span><span>Sa</span><span>Su</span>
+        </div>
+        <div class="days" role="grid" aria-label="December 2026">
+          <button type="button" disabled></button>
+          <button type="button">1</button><button type="button">2</button><button type="button">3</button>
+          <button type="button">4</button><button type="button">5</button><button type="button">6</button>
+          <button type="button">7</button><button type="button">8</button><button type="button">9</button>
+          <button type="button">10</button><button type="button">11</button><button type="button">12</button>
+          <button type="button">13</button><button type="button">14</button>
+          <button type="button" aria-selected="true">15</button>
+          <button type="button">16</button><button type="button">17</button><button type="button">18</button>
+          <button type="button">19</button><button type="button">20</button><button type="button">21</button>
+          <button type="button">22</button><button type="button">23</button><button type="button">24</button>
+          <button type="button">25</button><button type="button">26</button><button type="button">27</button>
+          <button type="button">28</button><button type="button">29</button><button type="button">30</button>
+          <button type="button">31</button>
+        </div>
+      </div>
+      <div class="sched-foot">
+        <button type="button" class="btn btn-primary" id="sched-use">Use this time</button>
+      </div>
+    </div>
+  </dialog>
+
+  <script>
+    const blurbs = {
+      a: "<strong>A · Write desk.</strong> Typefully-shaped calm. Three columns, plum accent, peer nav. Best if the phone preview is part of how you trust the post.",
+      b: "<strong>B · Focus stage.</strong> Note dominates; sticky When + Sign bar; smaller phone. Best if writing speed beats preview theater.",
+      c: "<strong>C · Ink paper.</strong> Warm paper, ink accent (no purple glow), editorial type. Best if you want the product to feel authored, not SaaS-default."
+    };
+    const app = document.getElementById("app");
+    const blurb = document.getElementById("blurb");
+    const schedule = document.getElementById("schedule");
+    const note = document.querySelector(".note");
+    const phoneBody = document.getElementById("phone-body");
+
+    function setVariant(id) {
+      app.dataset.variant = id;
+      blurb.innerHTML = blurbs[id];
+      document.querySelectorAll(".switcher button").forEach((b) => {
+        b.setAttribute("aria-pressed", String(b.dataset.go === id));
+      });
+    }
+
+    document.querySelectorAll(".switcher button").forEach((b) => {
+      b.addEventListener("click", () => setVariant(b.dataset.go));
+    });
+    window.addEventListener("keydown", (e) => {
+      if (e.target.matches("input, textarea")) return;
+      if (e.key === "1") setVariant("a");
+      if (e.key === "2") setVariant("b");
+      if (e.key === "3") setVariant("c");
+    });
+
+    document.getElementById("when-btn").addEventListener("click", () => schedule.showModal());
+    document.getElementById("sched-close").addEventListener("click", () => schedule.close());
+    document.getElementById("sched-use").addEventListener("click", () => schedule.close());
+    schedule.querySelectorAll(".days button:not(:disabled)").forEach((b) => {
+      b.addEventListener("click", () => {
+        schedule.querySelectorAll(".days button").forEach((x) => x.removeAttribute("aria-selected"));
+        b.setAttribute("aria-selected", "true");
+      });
+    });
+
+    note.addEventListener("input", () => {
+      phoneBody.textContent = note.value.trim() || "Your note will appear here.";
+    });
+  </script>
+</body>
+</html>
